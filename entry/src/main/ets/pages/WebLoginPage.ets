@@ -177,8 +177,14 @@ struct WebLoginPage {
         return this.unwrapJsString(rawJs);
       }
       if (this.platform === SharePlatform.XUNLEI) {
-        const rawJs = await this.webController.runJavaScript("(function(){for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('credentials_')===0){return localStorage.getItem(k)||'';}}return '';})()");
-        return this.unwrapJsString(rawJs);
+        // 凭据可能带子账号后缀；同时补上 deviceid Cookie（云盘接口必传 X-Device-Id）与网页 captcha token
+        const rawJs = await this.webController.runJavaScript("(function(){try{var prefix='credentials_';var sub=localStorage.getItem('current_sub');var raw=sub?localStorage.getItem(prefix+sub):'';if(!raw){for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('credentials_')===0){raw=localStorage.getItem(k)||'';break;}}}if(!raw)return '';var data=JSON.parse(raw);if(!data||typeof data!=='object')return '';try{var ck=document.cookie.split(';');for(var j=0;j<ck.length;j++){var s=ck[j].trim();if(s.indexOf('deviceid=')!==0)continue;var d=decodeURIComponent(s.slice(9));data.device_id=(d.indexOf('.')>-1&&d.length>32)?d.split('.')[1].slice(0,32):d;break;}}catch(e1){}try{var c=JSON.parse(localStorage.getItem('captcha_Xqp0kJBXWhwaTpB6')||'{}');if(c&&c.token&&Date.parse(c.expires_at)>Date.now())data.captcha_token=c.token;}catch(e2){}return encodeURIComponent(JSON.stringify(data));}catch(e){return ''}})()");
+        const wrapped = this.unwrapJsString(rawJs);
+        try {
+          return decodeURIComponent(wrapped);
+        } catch {
+          return wrapped;
+        }
       }
       if (this.platform === SharePlatform.ILANZOU) {
         const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('appToken') || window.localStorage.getItem('token') || ''");

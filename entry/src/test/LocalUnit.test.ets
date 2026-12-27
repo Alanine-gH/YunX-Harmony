@@ -261,6 +261,12 @@ export default function localUnitTest(): void {
       expect(XunleiApi.parseCredential('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.sigNATURE_-1234567890abc').accessToken).assertEqual('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.sigNATURE_-1234567890abc');
       expect(XunleiApi.parseCredential('{"foo":1}').accessToken).assertEqual('');
       expect(XunleiApi.parseCredential('').accessToken).assertEqual('');
+      expect(XunleiApi.parseCredential('{"access_token":"abc"}').deviceId).assertEqual('');
+      const d1 = XunleiApi.deriveDeviceId('token-a');
+      const d2 = XunleiApi.deriveDeviceId('token-a');
+      expect(d1.length).assertEqual(32);
+      expect(d1).assertEqual(d2);
+      expect(XunleiApi.deriveDeviceId('token-b') !== d1).assertTrue();
     });
   });
 }

@@ -78,6 +78,31 @@ export class XunleiApi {
 
   static readonly PAN_BASE = 'https://api-pan.xunlei.com';
 
+  /**
+   * 网页凭据里没带 device_id 时的稳定兜底：同一账号始终得到同一个 32 位十六进制设备号，
+   * 避免每次请求换设备号触发风控。
+   */
+  static deriveDeviceId(seed: string): string {
+    const hex = '0123456789abcdef';
+    let out = '';
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < seed.length; i++) {
+      const c = seed.charCodeAt(i);
+      h1 = (h1 ^ c) >>> 0;
+      h1 = Math.imul(h1, 16777619) >>> 0;
+      h2 = (h2 + Math.imul(c, i + 1)) >>> 0;
+    }
+    const parts = [h1, h2, h1 ^ h2, (h1 + h2) >>> 0, Math.imul(h1, 31) >>> 0, Math.imul(h2, 17) >>> 0, h1 >>> 3, h2 >>> 5];
+    for (let i = 0; i < parts.length; i++) {
+      const v = parts[i] >>> 0;
+      for (let j = 0; j < 4; j++) {
+        out += hex.charAt((v >>> (j * 4)) & 0x0f);
+      }
+    }
+    return out;
+  }
+
   private headers(accessToken: string = ''): Map<string, string> {
     const cred = XunleiApi.parseCredential(accessToken);
     const hdr = new Map<string, string>();
@@ -86,9 +111,8 @@ export class XunleiApi {
     hdr.set('X-Client-Version', XunleiApi.WEB_CLIENT_VERSION);
     hdr.set('Origin', 'https://pan.xunlei.com');
     hdr.set('Referer', 'https://pan.xunlei.com/');
-    if (cred.deviceId.length > 0) {
-      hdr.set('X-Device-Id', cred.deviceId);
-    }
+    // 云盘接口强制要求 X-Device-Id，缺失会返回「请求参数缺失」
+    hdr.set('X-Device-Id', cred.deviceId.length > 0 ? cred.deviceId : XunleiApi.deriveDeviceId(cred.accessToken));
     if (cred.captchaToken.length > 0) {
       hdr.set('X-Captcha-Token', cred.captchaToken);
     }
