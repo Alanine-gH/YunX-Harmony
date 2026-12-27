@@ -46,15 +46,7 @@ export class StorageService {
       const rawSettings = await this.prefs.get(KEY_SETTINGS, '') as string;
       if (rawSettings.length > 0) {
         const parsed = JSON.parse(rawSettings) as Partial<AppSettings>;
-        const def = createDefaultSettings();
-        this.settings = {
-          themeMode: parsed.themeMode ?? def.themeMode,
-          defaultThreads: parsed.defaultThreads ?? def.defaultThreads,
-          maxConcurrentTasks: parsed.maxConcurrentTasks ?? def.maxConcurrentTasks,
-          clipboardAutoDetect: parsed.clipboardAutoDetect ?? def.clipboardAutoDetect,
-          githubMirror: parsed.githubMirror ?? def.githubMirror,
-          alipanPreferResourceDrive: parsed.alipanPreferResourceDrive ?? def.alipanPreferResourceDrive
-        };
+        this.settings = StorageService.mergeSettings(parsed);
       }
     } catch {
       this.settings = createDefaultSettings();
@@ -74,22 +66,134 @@ export class StorageService {
     return this.filesDir;
   }
 
-  getSettings(): AppSettings {
+  static mergeSettings(parsed: Partial<AppSettings>): AppSettings {
+    const def = createDefaultSettings();
+    const pThreads: Record<string, number> = {};
+    const defPtKeys = Object.keys(def.platformThreads);
+    for (let i = 0; i < defPtKeys.length; i++) {
+      pThreads[defPtKeys[i]] = def.platformThreads[defPtKeys[i]];
+    }
+    if (parsed.platformThreads !== undefined) {
+      const ptKeys = Object.keys(parsed.platformThreads);
+      for (let i = 0; i < ptKeys.length; i++) {
+        pThreads[ptKeys[i]] = parsed.platformThreads[ptKeys[i]];
+      }
+    }
+    pThreads['xunlei'] = 8;
+    const linkMap: Record<string, boolean> = {};
+    const defLmKeys = Object.keys(def.linkOpenMap);
+    for (let i = 0; i < defLmKeys.length; i++) {
+      linkMap[defLmKeys[i]] = def.linkOpenMap[defLmKeys[i]];
+    }
+    if (parsed.linkOpenMap !== undefined) {
+      const lmKeys = Object.keys(parsed.linkOpenMap);
+      for (let i = 0; i < lmKeys.length; i++) {
+        linkMap[lmKeys[i]] = parsed.linkOpenMap[lmKeys[i]];
+      }
+    }
     return {
-      themeMode: this.settings.themeMode,
-      defaultThreads: this.settings.defaultThreads,
-      maxConcurrentTasks: this.settings.maxConcurrentTasks,
-      clipboardAutoDetect: this.settings.clipboardAutoDetect,
-      githubMirror: this.settings.githubMirror,
-      alipanPreferResourceDrive: this.settings.alipanPreferResourceDrive
+      themeMode: parsed.themeMode ?? def.themeMode,
+      themeSeedHex: parsed.themeSeedHex ?? def.themeSeedHex,
+      appLanguage: parsed.appLanguage ?? def.appLanguage,
+      reduceMotion: parsed.reduceMotion ?? def.reduceMotion,
+      fileNameMultiLine: parsed.fileNameMultiLine ?? def.fileNameMultiLine,
+      cloudThumbnails: parsed.cloudThumbnails ?? def.cloudThumbnails,
+      hideUnloggedDrives: parsed.hideUnloggedDrives ?? def.hideUnloggedDrives,
+      driveOrder: parsed.driveOrder ?? def.driveOrder,
+      videoImageInfiniteScroll: parsed.videoImageInfiniteScroll ?? def.videoImageInfiniteScroll,
+      defaultThreads: parsed.defaultThreads ?? def.defaultThreads,
+      platformThreads: pThreads,
+      maxConcurrentTasks: parsed.maxConcurrentTasks ?? def.maxConcurrentTasks,
+      downloadSpeedLimitKbps: parsed.downloadSpeedLimitKbps ?? def.downloadSpeedLimitKbps,
+      downloadRetryCount: parsed.downloadRetryCount ?? def.downloadRetryCount,
+      keepDownloadWhenLocked: parsed.keepDownloadWhenLocked ?? def.keepDownloadWhenLocked,
+      notificationShowSpeed: parsed.notificationShowSpeed ?? def.notificationShowSpeed,
+      quarkNoSaveDownload: parsed.quarkNoSaveDownload ?? def.quarkNoSaveDownload,
+      alipanPreferResourceDrive: parsed.alipanPreferResourceDrive ?? def.alipanPreferResourceDrive,
+      baiduDownloadMode: parsed.baiduDownloadMode ?? def.baiduDownloadMode,
+      baiduP2pWorkers: parsed.baiduP2pWorkers ?? def.baiduP2pWorkers,
+      baiduP2pSlowSeconds: parsed.baiduP2pSlowSeconds ?? def.baiduP2pSlowSeconds,
+      baiduP2pSlowKbps: parsed.baiduP2pSlowKbps ?? def.baiduP2pSlowKbps,
+      baiduP2pMinRemainKb: parsed.baiduP2pMinRemainKb ?? def.baiduP2pMinRemainKb,
+      multiAccountDownload: parsed.multiAccountDownload ?? def.multiAccountDownload,
+      multiSourceDownload: parsed.multiSourceDownload ?? def.multiSourceDownload,
+      batchDownloadFolderEnabled: parsed.batchDownloadFolderEnabled ?? def.batchDownloadFolderEnabled,
+      mediaNamingDetailed: parsed.mediaNamingDetailed ?? def.mediaNamingDetailed,
+      clipboardAutoDetect: parsed.clipboardAutoDetect ?? def.clipboardAutoDetect,
+      githubMirror: parsed.githubMirror ?? def.githubMirror,
+      acceptPrereleaseUpdate: parsed.acceptPrereleaseUpdate ?? def.acceptPrereleaseUpdate,
+      proxyMode: parsed.proxyMode ?? def.proxyMode,
+      proxyHost: parsed.proxyHost ?? def.proxyHost,
+      proxyPort: parsed.proxyPort ?? def.proxyPort,
+      ignoreSslCert: parsed.ignoreSslCert ?? def.ignoreSslCert,
+      linkOpenMap: linkMap,
+      diagnosticMode: parsed.diagnosticMode ?? def.diagnosticMode,
+      downloadDebug: parsed.downloadDebug ?? def.downloadDebug,
+      fullFileSha256: parsed.fullFileSha256 ?? def.fullFileSha256,
+      harmonyLiveNotification: parsed.harmonyLiveNotification ?? def.harmonyLiveNotification,
+      harmonyContinuationEnabled: parsed.harmonyContinuationEnabled ?? def.harmonyContinuationEnabled,
+      biometricLockEnabled: parsed.biometricLockEnabled ?? def.biometricLockEnabled,
+      hapticsEnabled: parsed.hapticsEnabled ?? def.hapticsEnabled
     };
   }
 
+  getThreadsForPlatform(platform: SharePlatform): number {
+    if (platform === SharePlatform.XUNLEI) {
+      return 8;
+    }
+    const custom = this.settings.platformThreads[platform];
+    if (custom !== undefined && custom >= 1) {
+      return Math.min(64, Math.max(1, custom));
+    }
+    return Math.min(64, Math.max(1, this.settings.defaultThreads));
+  }
+
+  private diagnosticLogs: string[] = [];
+
+  addDiagnosticLog(tag: string, msg: string): void {
+    if (!this.settings.diagnosticMode && !this.settings.downloadDebug) {
+      return;
+    }
+    const ts = new Date().toISOString();
+    this.diagnosticLogs.unshift(`[${ts}] [${tag}] ${msg}`);
+    if (this.diagnosticLogs.length > 300) {
+      this.diagnosticLogs = this.diagnosticLogs.slice(0, 300);
+    }
+  }
+
+  getDiagnosticReport(): string {
+    const lines: string[] = [
+      '=== YunX-Harmony Diagnostic Report ===',
+      `Time: ${new Date().toISOString()}`,
+      `Accounts: ${this.accounts.length}`,
+      `History: ${this.history.length}, Bookmarks: ${this.bookmarks.length}`,
+      `Downloads: ${this.tasks.length}`,
+      `Settings: threads=${this.settings.defaultThreads}, concurrent=${this.settings.maxConcurrentTasks}, baiduMode=${this.settings.baiduDownloadMode}, proxy=${this.settings.proxyMode}`,
+      '--- Logs ---'
+    ];
+    for (let i = 0; i < this.diagnosticLogs.length; i++) {
+      lines.push(this.diagnosticLogs[i]);
+    }
+    return lines.join('\n');
+  }
+
+  clearDiagnosticLogs(): void {
+    this.diagnosticLogs = [];
+  }
+
+  getSettings(): AppSettings {
+    return StorageService.mergeSettings(this.settings);
+  }
+
   async saveSettings(next: AppSettings): Promise<void> {
-    this.settings = next;
+    this.settings = StorageService.mergeSettings(next);
     if (this.prefs) {
-      await this.prefs.put(KEY_SETTINGS, JSON.stringify(next));
-      await this.prefs.flush();
+      try {
+        await this.prefs.put(KEY_SETTINGS, JSON.stringify(this.settings));
+        await this.prefs.flush();
+      } catch {
+        // ignore preferences write error
+      }
     }
   }
 

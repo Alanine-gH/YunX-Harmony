@@ -12,6 +12,22 @@
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",
+    "querySchemes": [
+      "alipansdk",
+      "smartdrive",
+      "aliyundrive",
+      "quark",
+      "ucbrowser",
+      "baiduyun",
+      "pan123",
+      "xunlei",
+      "thunder",
+      "mcloud",
+      "pan115",
+      "udown115",
+      "guangya",
+      "lanzou"
+    ],
     "abilities": [
       {
         "name": "EntryAbility",
@@ -22,6 +38,16 @@
         "startWindowIcon": "$media:start_icon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
+        "continuable": true,
+        "backgroundModes": [
+          "dataTransfer"
+        ],
+        "metadata": [
+          {
+            "name": "ohos.ability.shortcuts",
+            "resource": "$profile:shortcuts_config"
+          }
+        ],
         "skills": [
           {
             "entities": [
@@ -29,6 +55,19 @@
             ],
             "actions": [
               "ohos.want.action.home"
+            ]
+          },
+          {
+            "entities": [
+              "entity.system.browsable"
+            ],
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "yunx"
+              }
             ]
           }
         ]
@@ -57,6 +96,15 @@
       },
       {
         "name": "ohos.permission.GET_WIFI_INFO"
+      },
+      {
+        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING"
+      },
+      {
+        "name": "ohos.permission.VIBRATE"
+      },
+      {
+        "name": "ohos.permission.ACCESS_BIOMETRIC"
       }
     ]
   }

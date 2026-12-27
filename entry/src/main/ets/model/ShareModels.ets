@@ -469,22 +469,123 @@ export interface DownloadTaskRecord {
   completedAt: number;
 }
 
+export type BaiduDownloadMode = 'cdn' | 'p2p';
+export type ProxyMode = 'direct' | 'system' | 'http';
+export type AppLanguageMode = 'system' | 'zh-CN' | 'en-US';
+
 export interface AppSettings {
+  // Appearance & Layout (Android CYQawa/YunX + Desktop)
   themeMode: 'system' | 'light' | 'dark';
+  themeSeedHex: string;
+  appLanguage: AppLanguageMode;
+  reduceMotion: boolean;
+  fileNameMultiLine: boolean;
+  cloudThumbnails: boolean;
+  hideUnloggedDrives: boolean;
+  driveOrder: string[];
+  videoImageInfiniteScroll: boolean;
+  // Download Engine & Strategy
   defaultThreads: number;
+  platformThreads: Record<string, number>;
   maxConcurrentTasks: number;
+  downloadSpeedLimitKbps: number;
+  downloadRetryCount: number;
+  keepDownloadWhenLocked: boolean;
+  notificationShowSpeed: boolean;
+  quarkNoSaveDownload: boolean;
+  alipanPreferResourceDrive: boolean;
+  baiduDownloadMode: BaiduDownloadMode;
+  baiduP2pWorkers: number;
+  baiduP2pSlowSeconds: number;
+  baiduP2pSlowKbps: number;
+  baiduP2pMinRemainKb: number;
+  multiAccountDownload: boolean;
+  multiSourceDownload: boolean;
+  batchDownloadFolderEnabled: boolean;
+  mediaNamingDetailed: boolean;
+  // General, Network & Update
   clipboardAutoDetect: boolean;
   githubMirror: string;
-  alipanPreferResourceDrive: boolean;
+  acceptPrereleaseUpdate: boolean;
+  proxyMode: ProxyMode;
+  proxyHost: string;
+  proxyPort: number;
+  ignoreSslCert: boolean;
+  // Link Open & Diagnostics
+  linkOpenMap: Record<string, boolean>;
+  diagnosticMode: boolean;
+  downloadDebug: boolean;
+  fullFileSha256: boolean;
+  // HarmonyOS Native Capabilities
+  harmonyLiveNotification: boolean;
+  harmonyContinuationEnabled: boolean;
+  biometricLockEnabled: boolean;
+  hapticsEnabled: boolean;
+}
+
+export function createDefaultLinkOpenMap(): Record<string, boolean> {
+  const m: Record<string, boolean> = {};
+  m['alipan'] = true;
+  m['quark'] = true;
+  m['uc'] = true;
+  m['baidu'] = true;
+  m['pan123'] = true;
+  m['xunlei'] = true;
+  m['c139'] = true;
+  m['pan115'] = true;
+  m['guangya'] = true;
+  m['lanzou'] = true;
+  m['ilanzou'] = true;
+  m['github'] = true;
+  m['video'] = true;
+  return m;
 }
 
 export function createDefaultSettings(): AppSettings {
+  const pThreads: Record<string, number> = {};
+  pThreads['xunlei'] = 8;
   return {
     themeMode: 'system',
-    defaultThreads: 6,
+    themeSeedHex: '#2563EB',
+    appLanguage: 'system',
+    reduceMotion: false,
+    fileNameMultiLine: false,
+    cloudThumbnails: true,
+    hideUnloggedDrives: false,
+    driveOrder: [],
+    videoImageInfiniteScroll: true,
+    defaultThreads: 8,
+    platformThreads: pThreads,
     maxConcurrentTasks: 3,
+    downloadSpeedLimitKbps: 0,
+    downloadRetryCount: 3,
+    keepDownloadWhenLocked: true,
+    notificationShowSpeed: true,
+    quarkNoSaveDownload: true,
+    alipanPreferResourceDrive: true,
+    baiduDownloadMode: 'cdn',
+    baiduP2pWorkers: 8,
+    baiduP2pSlowSeconds: 6,
+    baiduP2pSlowKbps: 128,
+    baiduP2pMinRemainKb: 256,
+    multiAccountDownload: false,
+    multiSourceDownload: false,
+    batchDownloadFolderEnabled: true,
+    mediaNamingDetailed: false,
     clipboardAutoDetect: true,
     githubMirror: 'https://ghfast.top/',
-    alipanPreferResourceDrive: true
+    acceptPrereleaseUpdate: false,
+    proxyMode: 'direct',
+    proxyHost: '127.0.0.1',
+    proxyPort: 7890,
+    ignoreSslCert: false,
+    linkOpenMap: createDefaultLinkOpenMap(),
+    diagnosticMode: false,
+    downloadDebug: false,
+    fullFileSha256: false,
+    harmonyLiveNotification: true,
+    harmonyContinuationEnabled: true,
+    biometricLockEnabled: false,
+    hapticsEnabled: true
   };
 }

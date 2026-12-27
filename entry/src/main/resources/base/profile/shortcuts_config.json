@@ -1,0 +1,49 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "shortcut_clipboard_resolve",
+      "label": "$string:shortcut_resolve_label",
+      "icon": "$media:app_icon",
+      "wants": [
+        {
+          "bundleName": "com.yunx.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "yunx_action": "clipboard_resolve"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "shortcut_open_downloads",
+      "label": "$string:shortcut_downloads_label",
+      "icon": "$media:app_icon",
+      "wants": [
+        {
+          "bundleName": "com.yunx.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "yunx_action": "open_downloads"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "shortcut_open_drives",
+      "label": "$string:shortcut_drives_label",
+      "icon": "$media:app_icon",
+      "wants": [
+        {
+          "bundleName": "com.yunx.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "yunx_action": "open_drives"
+          }
+        }
+      ]
+    }
+  ]
+}

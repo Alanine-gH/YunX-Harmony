@@ -3,6 +3,9 @@
     { "name": "app_name", "value": "云析" },
     { "name": "module_desc", "value": "云析多网盘解析、个人云盘管理与多线程下载工具" },
     { "name": "EntryAbility_desc", "value": "云析主界面" },
-    { "name": "EntryAbility_label", "value": "云析" }
+    { "name": "EntryAbility_label", "value": "云析" },
+    { "name": "shortcut_resolve_label", "value": "剪贴板极速解析" },
+    { "name": "shortcut_downloads_label", "value": "下载任务管理" },
+    { "name": "shortcut_drives_label", "value": "我的网盘账号" }
   ]
 }
