@@ -10,6 +10,8 @@ import { LanzouApi } from '../main/ets/protocol/lanzou/LanzouApi';
 import { C139Api } from '../main/ets/protocol/c139/C139Api';
 import { platformRootDir } from '../main/ets/protocol/other/OtherDrivesApi';
 import { VideoResolveApi, getVideoPlatformName } from '../main/ets/protocol/video/VideoResolveApi';
+import { AppQuickLoginHelper } from '../main/ets/protocol/AppQuickLoginHelper';
+import { StorageService } from '../main/ets/data/StorageService';
 import { InputTarget, ShareExpire, ShareExpireHelper, SharePlatform, VideoPlatform } from '../main/ets/model/ShareModels';
 
 export default function localUnitTest(): void {
@@ -194,6 +196,45 @@ export default function localUnitTest(): void {
       expect(platformRootDir(SharePlatform.PAN123)).assertEqual('0');
       expect(platformRootDir(SharePlatform.PAN115)).assertEqual('0');
       expect(platformRootDir(SharePlatform.ILANZOU)).assertEqual('0');
+    });
+
+    it('appQuickLoginSchemeAndCallbackParsing', 0, () => {
+      expect(AppQuickLoginHelper.isExternalAppAuthScheme('smartdrive://oauth/login')).assertTrue();
+      expect(AppQuickLoginHelper.isExternalAppAuthScheme('baiduyun://login')).assertTrue();
+      expect(AppQuickLoginHelper.isExternalAppAuthScheme('https://pan.quark.cn/')).assertFalse();
+      expect(AppQuickLoginHelper.isExternalAppAuthScheme('javascript:void(0)')).assertFalse();
+      const cb = AppQuickLoginHelper.parseAuthCallbackUri('yunx://auth/callback?platform=alipan&token=eyJhbGciOiJIUzI1NiJ9.payload.sig');
+      expect(cb !== null).assertTrue();
+      expect(cb!.platform).assertEqual(SharePlatform.ALIPAN);
+      expect(cb!.credential.startsWith('eyJ')).assertTrue();
+      expect(AppQuickLoginHelper.parseAuthCallbackUri('https://example.com/?token=123') === null).assertTrue();
+    });
+
+    it('appQuickLoginCredentialDetection', 0, () => {
+      expect(AppQuickLoginHelper.looksLikeCredential(SharePlatform.ALIPAN, '{"access_token":"abc","refresh_token":"def"}')).assertTrue();
+      expect(AppQuickLoginHelper.looksLikeCredential(SharePlatform.BAIDU, 'BDUSS=xyz123456; STOKEN=abc')).assertTrue();
+      expect(AppQuickLoginHelper.looksLikeCredential(SharePlatform.PAN115, 'UID=12345; CID=67890; SEID=abcd')).assertTrue();
+      expect(AppQuickLoginHelper.looksLikeCredential(SharePlatform.C139, 'Basic cGM6MTM4MDAxMzgwMDA6dG9r')).assertTrue();
+      expect(AppQuickLoginHelper.looksLikeCredential(SharePlatform.BAIDU, 'short')).assertFalse();
+    });
+
+    it('storageServiceMergeSettingsPreservesAllDefaultsAndXunleiLimit', 0, () => {
+      const customThreads: Record<string, number> = {};
+      customThreads['quark'] = 16;
+      customThreads['xunlei'] = 64;
+      const merged = StorageService.mergeSettings({
+        defaultThreads: 12,
+        platformThreads: customThreads,
+        baiduDownloadMode: 'p2p',
+        biometricLockEnabled: true
+      });
+      expect(merged.defaultThreads).assertEqual(12);
+      expect(merged.platformThreads['quark']).assertEqual(16);
+      expect(merged.platformThreads['xunlei']).assertEqual(8);
+      expect(merged.baiduDownloadMode).assertEqual('p2p');
+      expect(merged.biometricLockEnabled).assertTrue();
+      expect(merged.harmonyContinuationEnabled).assertTrue();
+      expect(merged.linkOpenMap['alipan']).assertTrue();
     });
   });
 }

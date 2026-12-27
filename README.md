@@ -44,7 +44,9 @@
   - 对齐官方前端的 `user.alipan.com/v2/user/get` + `driveMigrate` 策略，自动补全资源库 ID；个人盘支持**资源库 / 备份盘**切换。
   - 自动探测并缓存 OSS4 签名 `x-oss-additional-headers=referer`，避免 403 `SignatureDoesNotMatch`。
 - **个人云盘全功能管理**：空间容量总览、目录浏览、全局搜索、新建文件夹、重命名、**目标目录选择移动**、删除/移入回收站、创建分享链接（永久 / 1 天 / 7 天 / 30 天 + 提取码）与单文件/整夹递归批量下载。
-- **多模式登录与多账号管理**：内置 `@kit.ArkWeb` 网页登录（自动提取 Cookie 及阿里云盘 `localStorage.token` / 123 `authorToken` / 光鸭 / 迅雷 / 蓝奏优享凭据）、**123 云盘账密直登**及手动粘贴凭据；支持同平台多账号管理与 `@kit.CryptoArchitectureKit` **AES-256-GCM** 加密备份导入导出。
+- **已安装 App 检测便携登录 + 多模式登录**：通过 `bundleManager.canOpenLink` + 14 个官方网盘 `querySchemes` 自动检测手机已安装的网盘客户端（账号页显示「已装App·快登」徽标），登录页支持一键跳转目标 App、`ArkWeb` 自动拦截网页内 OAuth Scheme 拉起本机 App 授权、`yunx://auth/callback` 深链回传、返回自动捕获、**123 云盘账密直登**及鸿蒙安全控件 `PasteButton` 免弹窗粘贴凭据。
+- **对齐安卓原版布局 & 桌面/安卓全量设置**：保留 `CYQawa/YunX` 安卓原版柔性大标题顶栏（解析历史/书签、网盘隐藏未登录快捷按钮）、底部胶囊导航条（平板/2in1 自动切左侧 `NavigationRail`）及 MD3 Expressive 分组卡片；完整承接 `CYQawa/YunX` 与 `tidain/YunX-Desktop` 的全部分组设置（按平台独立下载线程、最大并发/限速/重试、百度 CDN/P2P 策略、夸克免转存、阿里云盘资源库偏好、6 套动态主题强调色、GitHub 镜像与代理、逐平台链接唤起开关、诊断模式/全量 SHA-256 校验、AES-256-GCM 加密备份）。
+- **HarmonyOS API 26 原生特性**：`DATA_TRANSFER` 后台长时任务与 `@kit.NotificationKit` 实况下载进度通知、`PasteButton` 安全剪贴板、系统拖拽落放解析、跨端接续流转（`onContinue`）、桌面长按快捷方式（剪贴板极速解析/下载管理/我的网盘）、`@kit.UserAuthenticationKit` 人脸/指纹凭据安全锁与 `@kit.SensorServiceKit` 细腻触感反馈。
 - **鸿蒙原生多线程分片下载引擎**：基于 `@kit.NetworkKit` 流式下载与 `@kit.CoreFileKit` 偏移直写（零合并开销），支持 Range 并发分片、断点续传、实时网速/ETA、临时转存文件自动清理，以及通过系统 `DocumentViewPicker` 导出至公共文件目录。
 
 ## 支持平台
@@ -93,7 +95,7 @@ YunX-Harmony/
     │       ├── download/           # 原生多线程 Range 直写分片下载引擎
     │       ├── components/         # 解析/网盘/下载/设置标签页与平台头像组件
     │       └── pages/              # Index 主壳、WebLoginPage 登录页、CloudDrivePage 云盘页
-    └── test/                       # Hypium 本地单元测试套件（12 项核心用例）
+    └── test/                       # Hypium 本地单元测试套件（15 项核心用例）
 ```
 
 ## 构建与测试

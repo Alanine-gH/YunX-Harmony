@@ -1,4 +1,6 @@
 import { promptAction } from '@kit.ArkUI';
+import { uniformTypeDescriptor, unifiedDataChannel } from '@kit.ArkData';
+import { APP_STORAGE_ACTIVE_LINK, APP_STORAGE_ACTIVE_PWD, HarmonyFeatureService } from '../common/HarmonyFeatureService';
 import { ClipboardHelper } from '../common/ClipboardHelper';
 import { FormatUtils } from '../common/FormatUtils';
 import { StorageService } from '../data/StorageService';
@@ -28,6 +30,7 @@ interface CrumbNode {
 @Component
 export struct ResolveTab {
   @Prop @Watch('onExternalLinkChange') pendingLink: string = '';
+  @Prop @Watch('onOverlayTrigger') overlayTrigger: string = '';
   onJumpToDownloads: () => void = () => {};
   onJumpToDrives: () => void = () => {};
   onExternalLinkConsumed: () => void = () => {};
@@ -70,6 +73,47 @@ export struct ResolveTab {
       this.inputLink = this.pendingLink;
       this.onExternalLinkConsumed();
       this.startResolve();
+    }
+  }
+
+  onOverlayTrigger(): void {
+    if (this.overlayTrigger.startsWith('history_')) {
+      this.session = null;
+      this.videoWork = null;
+      this.idleTab = 0;
+      this.refreshLists();
+    } else if (this.overlayTrigger.startsWith('bookmark_')) {
+      this.session = null;
+      this.videoWork = null;
+      this.idleTab = 1;
+      this.refreshLists();
+    }
+  }
+
+  private handleDroppedText(dragEvent: DragEvent): void {
+    try {
+      const data = dragEvent.getData();
+      if (!data) {
+        return;
+      }
+      const records = data.getRecords();
+      for (let i = 0; i < records.length; i++) {
+        const rec = records[i] as unifiedDataChannel.PlainText;
+        const text = rec.textContent ?? '';
+        if (text.trim().length > 0) {
+          this.inputLink = text.trim();
+          const parsed = ShareLinkParser.parse(this.inputLink);
+          if (parsed !== null && parsed.pwd.length > 0) {
+            this.inputPwd = parsed.pwd;
+          }
+          HarmonyFeatureService.getInstance().triggerHaptic('light');
+          this.toast('已接收拖入链接，开始解析…');
+          this.startResolve();
+          return;
+        }
+      }
+    } catch {
+      // ignore unsupported drop payload
     }
   }
 
@@ -123,6 +167,9 @@ export struct ResolveTab {
       this.errorMsg = '当前鸿蒙版本暂未内置 BT/磁力下载引擎，请使用网盘离线转存后解析下载。';
       return;
     }
+    AppStorage.setOrCreate<string>(APP_STORAGE_ACTIVE_LINK, raw);
+    AppStorage.setOrCreate<string>(APP_STORAGE_ACTIVE_PWD, this.inputPwd.trim());
+    HarmonyFeatureService.getInstance().triggerHaptic('light');
     this.resolving = true;
     this.errorMsg = '';
     this.multiSelect = false;
@@ -399,9 +446,15 @@ export struct ResolveTab {
         .width('100%')
         .alignItems(HorizontalAlign.Start)
 
-        // Link input card
+        // Link input card (supports HarmonyOS PasteButton + system Drag & Drop!)
         Column({ space: 12 }) {
-          TextArea({ placeholder: '粘贴网盘分享链接（含提取码文案也可直接粘贴）或直链地址…', text: this.inputLink })
+          TextArea({ placeholder: '粘贴或拖入网盘分享链接（含提取码文案）、视频图文链接或 HTTP(S) 直链…', text: this.inputLink })
+            .allowDrop([uniformTypeDescriptor.UniformDataType.PLAIN_TEXT])
+            .onDrop((event?: DragEvent) => {
+              if (event) {
+                this.handleDroppedText(event);
+              }
+            })
             .height(96)
             .fontSize(14)
             .borderRadius(12)
@@ -421,13 +474,14 @@ export struct ResolveTab {
               .backgroundColor($r('app.color.card_bg_elevated'))
               .onChange((v: string) => { this.inputPwd = v; })
 
-            Button('粘贴')
+            PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
               .height(42)
-              .fontSize(14)
-              .backgroundColor($r('app.color.card_bg_elevated'))
-              .fontColor($r('app.color.text_primary'))
               .borderRadius(10)
-              .onClick(() => { this.pasteFromClipboard(); })
+              .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+                if (result === PasteButtonOnClickResult.SUCCESS) {
+                  this.pasteFromClipboard();
+                }
+              })
 
             Button(this.resolving ? '解析中…' : '立即解析')
               .height(42)

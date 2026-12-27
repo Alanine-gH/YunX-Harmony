@@ -3,6 +3,7 @@ import { BreakpointSystem, BreakpointType, APP_STORAGE_BREAKPOINT } from '../com
 import { ClipboardHelper } from '../common/ClipboardHelper';
 import { FormatUtils } from '../common/FormatUtils';
 import { StorageService } from '../data/StorageService';
+import { AppQuickLoginHelper, InstalledAppStatus } from '../protocol/AppQuickLoginHelper';
 import { CloudServiceRegistry } from '../protocol/CloudServiceRegistry';
 import {
   AccountRecord,
@@ -18,8 +19,10 @@ import { PlatformAvatar } from './PlatformAvatar';
 export struct DriveTab {
   @StorageProp(APP_STORAGE_BREAKPOINT) breakpoint: BreakpointType = 'sm';
   @Prop @Watch('onRefreshTrigger') refreshTick: number = 0;
+  @Prop hideUnlogged: boolean = false;
 
   @State accountsMap: Map<SharePlatform, AccountRecord[]> = new Map<SharePlatform, AccountRecord[]>();
+  @State installedApps: Map<SharePlatform, InstalledAppStatus> = new Map<SharePlatform, InstalledAppStatus>();
   @State quotaMap: Map<SharePlatform, QuotaInfo> = new Map<SharePlatform, QuotaInfo>();
   @State loadingQuotas: boolean = false;
   @State managingPlatform: SharePlatform | null = null;
@@ -42,6 +45,7 @@ export struct DriveTab {
       nextAcc.set(p, st.getAccountsByPlatform(p));
     }
     this.accountsMap = nextAcc;
+    this.installedApps = AppQuickLoginHelper.detectAllInstalledApps();
     if (fetchQuotas) {
       this.loadQuotas();
     }
@@ -68,6 +72,14 @@ export struct DriveTab {
     await Promise.all(tasks);
     this.quotaMap = nextQuota;
     this.loadingQuotas = false;
+  }
+
+  private visiblePlatforms(): PlatformMeta[] {
+    if (!this.hideUnlogged) {
+      return CLOUD_PLATFORMS;
+    }
+    const filtered = CLOUD_PLATFORMS.filter((m: PlatformMeta) => (this.accountsMap.get(m.platform)?.length ?? 0) > 0);
+    return filtered.length > 0 ? filtered : CLOUD_PLATFORMS;
   }
 
   private primaryOf(platform: SharePlatform): AccountRecord | null {
@@ -144,7 +156,7 @@ export struct DriveTab {
           .width('100%')
 
           GridRow({ columns: BreakpointSystem.getDriveGridColumns(this.breakpoint), gutter: 12 }) {
-            ForEach(CLOUD_PLATFORMS, (meta: PlatformMeta) => {
+            ForEach(this.visiblePlatforms(), (meta: PlatformMeta) => {
               GridCol() {
                 this.buildDriveCard(meta)
               }
@@ -182,6 +194,14 @@ export struct DriveTab {
                 .fontSize(10)
                 .fontColor($r('app.color.brand_primary'))
                 .backgroundColor($r('app.color.brand_primary_soft'))
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .borderRadius(6)
+            }
+            if (this.primaryOf(meta.platform) === null && (this.installedApps.get(meta.platform)?.installed ?? false)) {
+              Text('已装App·快登')
+                .fontSize(10)
+                .fontColor($r('app.color.status_success'))
+                .backgroundColor('#1A059669')
                 .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                 .borderRadius(6)
             }
