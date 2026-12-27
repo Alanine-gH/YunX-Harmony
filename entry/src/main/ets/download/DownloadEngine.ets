@@ -2,6 +2,7 @@ import { fileIo, picker } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { HttpClient } from '../common/HttpClient';
 import { FormatUtils } from '../common/FormatUtils';
+import { HarmonyFeatureService } from '../common/HarmonyFeatureService';
 import { StorageService } from '../data/StorageService';
 import { CloudServiceRegistry } from '../protocol/CloudServiceRegistry';
 import {
@@ -96,7 +97,7 @@ export class DownloadEngine {
       speedBytesPerSec: 0,
       status: DownloadStatus.PENDING,
       errorMessage: '',
-      threads: Math.max(1, Math.min(16, settings.defaultThreads)),
+      threads: Math.max(1, Math.min(64, StorageService.getInstance().getThreadsForPlatform(platform))),
       chunks: [],
       cleanupDirFid: link.cleanupDirFid,
       cleanupDriveId: link.cleanupDriveId,
@@ -217,7 +218,11 @@ export class DownloadEngine {
         break;
       }
       this.activeIds.add(next.id);
+      HarmonyFeatureService.getInstance().startDownloadBackgroundTask();
       this.runTask(next);
+    }
+    if (this.activeIds.size === 0) {
+      HarmonyFeatureService.getInstance().stopDownloadBackgroundTask();
     }
   }
 
@@ -267,6 +272,13 @@ export class DownloadEngine {
         speedState.lastBytes = task.downloadedSize;
         speedState.lastTime = now;
         this.persistAndNotify(false);
+        HarmonyFeatureService.getInstance().publishDownloadProgress(
+          task.fileName,
+          task.downloadedSize,
+          task.totalSize,
+          task.speedBytesPerSec,
+          this.activeIds.size
+        );
       }
     }, 500);
 
@@ -286,6 +298,9 @@ export class DownloadEngine {
       }
       task.completedAt = Date.now();
       this.persistAndNotify(true);
+      StorageService.getInstance().addDiagnosticLog('Download', `Completed: ${task.fileName} (${task.totalSize}B)`);
+      HarmonyFeatureService.getInstance().publishDownloadCompleted(task.fileName);
+      HarmonyFeatureService.getInstance().triggerHaptic('success');
       if (task.cleanupDirFid.length > 0) {
         CloudServiceRegistry.getInstance().cleanupTempFile(task.platform, task.cleanupDirFid, task.cleanupDriveId);
       }

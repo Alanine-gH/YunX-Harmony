@@ -1,8 +1,11 @@
 import { promptAction, router } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
+import { common } from '@kit.AbilityKit';
 import { APP_STORAGE_TOP_AVOID_VP } from '../common/BreakpointSystem';
 import { ClipboardHelper } from '../common/ClipboardHelper';
+import { HarmonyFeatureService } from '../common/HarmonyFeatureService';
 import { HttpClient } from '../common/HttpClient';
+import { AppQuickLoginHelper, InstalledAppStatus } from '../protocol/AppQuickLoginHelper';
 import { CloudServiceRegistry } from '../protocol/CloudServiceRegistry';
 import { SharePlatform, getPlatformMeta } from '../model/ShareModels';
 
@@ -21,13 +24,24 @@ struct WebLoginPage {
   @State passwordInput: string = '';
   @State verifying: boolean = false;
   @State errorMsg: string = '';
+  @State statusTip: string = '';
   @State webLoading: boolean = true;
+  @State appStatus: InstalledAppStatus | null = null;
+  @State waitingAppReturn: boolean = false;
   private webController: webview.WebviewController = new webview.WebviewController();
 
   aboutToAppear(): void {
     const params = router.getParams() as LoginParams | undefined;
     if (params && params.platform) {
       this.platform = params.platform;
+    }
+    this.appStatus = AppQuickLoginHelper.detectInstalledApp(this.platform);
+  }
+
+  onPageShow(): void {
+    if (this.waitingAppReturn) {
+      this.waitingAppReturn = false;
+      this.tryCaptureOnAppReturn();
     }
   }
 
@@ -39,42 +53,99 @@ struct WebLoginPage {
     }
   }
 
+  private async launchInstalledApp(customUri?: string): Promise<void> {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const uri = customUri && customUri.length > 0
+      ? customUri
+      : (this.appStatus !== null ? this.appStatus.launchUri : '');
+    if (uri.length === 0) {
+      this.toast('未找到可拉起的客户端协议');
+      return;
+    }
+    this.waitingAppReturn = true;
+    this.statusTip = `已跳转「${this.appStatus ? this.appStatus.appName : '官方客户端'}」，授权完成后切回云析将自动尝试捕获登录态`;
+    HarmonyFeatureService.getInstance().triggerHaptic('light');
+    const ok = await AppQuickLoginHelper.launchApp(ctx, uri);
+    if (!ok) {
+      this.waitingAppReturn = false;
+      this.toast('未能拉起目标应用，请确认应用权限或使用下方网页登录');
+    }
+  }
+
+  private async tryCaptureOnAppReturn(): Promise<void> {
+    // 1. Try ArkWeb session first (if user returned from OAuth deep link inside WebView)
+    if (this.mode === 0) {
+      const webCred = await this.readCurrentWebCredential();
+      if (webCred.length > 0) {
+        await this.verifyAndSaveCredential(webCred, '已自动捕获网页授权登录态');
+        return;
+      }
+    }
+    // 2. Check clipboard if user copied Cookie / Token from App
+    const clip = await ClipboardHelper.readText();
+    if (clip.trim().length > 0 && AppQuickLoginHelper.looksLikeCredential(this.platform, clip)) {
+      this.manualInput = clip.trim();
+      await this.verifyAndSaveCredential(clip.trim(), '已从切回凭据自动完成登录');
+      return;
+    }
+    this.statusTip = '已从官方客户端返回：若已完成网页授权请点「捕获凭据」，或点击下方「安全粘贴」一键导入凭据';
+  }
+
+  private async readCurrentWebCredential(): Promise<string> {
+    try {
+      if (this.platform === SharePlatform.ALIPAN) {
+        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('token') || ''");
+        const unwrapped = this.unwrapJsString(rawJs);
+        return (unwrapped.length > 10 && unwrapped.includes('access_token')) ? unwrapped : '';
+      }
+      if (this.platform === SharePlatform.PAN123) {
+        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('authorToken') || ''");
+        return this.unwrapJsString(rawJs);
+      }
+      if (this.platform === SharePlatform.GUANGYA) {
+        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('access_token') || window.localStorage.getItem('token') || ''");
+        return this.unwrapJsString(rawJs);
+      }
+      if (this.platform === SharePlatform.XUNLEI) {
+        const rawJs = await this.webController.runJavaScript("(function(){for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('credentials_')===0){return localStorage.getItem(k)||'';}}return '';})()");
+        return this.unwrapJsString(rawJs);
+      }
+      if (this.platform === SharePlatform.ILANZOU) {
+        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('appToken') || window.localStorage.getItem('token') || ''");
+        return this.unwrapJsString(rawJs);
+      }
+      const meta = getPlatformMeta(this.platform);
+      return webview.WebCookieManager.fetchCookieSync(meta.loginUrl);
+    } catch {
+      return '';
+    }
+  }
+
+  private async verifyAndSaveCredential(cred: string, prefixMsg: string = '登录成功'): Promise<void> {
+    this.verifying = true;
+    this.errorMsg = '';
+    try {
+      const acc = await CloudServiceRegistry.getInstance().loginWithCredential(this.platform, cred);
+      HarmonyFeatureService.getInstance().triggerHaptic('success');
+      this.toast(`${prefixMsg}：${acc.nickname}`);
+      router.back();
+    } catch (e) {
+      this.errorMsg = (e as Error).message || '凭据无效或已过期，请重新登录';
+    } finally {
+      this.verifying = false;
+    }
+  }
+
   private async captureWebSession(): Promise<void> {
     this.verifying = true;
     this.errorMsg = '';
     try {
-      let captured = '';
-      if (this.platform === SharePlatform.ALIPAN) {
-        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('token') || ''");
-        const unwrapped = this.unwrapJsString(rawJs);
-        if (unwrapped.length > 10 && unwrapped.includes('access_token')) {
-          captured = unwrapped;
-        }
-      } else if (this.platform === SharePlatform.PAN123) {
-        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('authorToken') || ''");
-        captured = this.unwrapJsString(rawJs);
-      } else if (this.platform === SharePlatform.GUANGYA) {
-        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('access_token') || window.localStorage.getItem('token') || ''");
-        captured = this.unwrapJsString(rawJs);
-      } else if (this.platform === SharePlatform.XUNLEI) {
-        const rawJs = await this.webController.runJavaScript("(function(){for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('credentials_')===0){return localStorage.getItem(k)||'';}}return '';})()");
-        captured = this.unwrapJsString(rawJs);
-      } else if (this.platform === SharePlatform.ILANZOU) {
-        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('appToken') || window.localStorage.getItem('token') || ''");
-        captured = this.unwrapJsString(rawJs);
-      } else {
-        const meta = getPlatformMeta(this.platform);
-        captured = webview.WebCookieManager.fetchCookieSync(meta.loginUrl);
-      }
+      const captured = await this.readCurrentWebCredential();
       if (captured.trim().length === 0) {
-        this.errorMsg = '尚未检测到登录态，请先在网页中完成登录，或切换「粘贴凭据」手动登录';
+        this.errorMsg = '尚未检测到登录态，请先在网页或已安装 App 中完成登录，或切换「粘贴凭据」手动登录';
         return;
       }
-      const acc = await CloudServiceRegistry.getInstance().loginWithCredential(this.platform, captured);
-      this.toast(`登录成功：${acc.nickname}`);
-      router.back();
-    } catch (e) {
-      this.errorMsg = (e as Error).message || '校验登录态失败，请确认已在网页中完成登录';
+      await this.verifyAndSaveCredential(captured, '登录成功');
     } finally {
       this.verifying = false;
     }
@@ -102,6 +173,7 @@ struct WebLoginPage {
     this.errorMsg = '';
     try {
       const acc = await CloudServiceRegistry.getInstance().login123WithPassword(this.accountInput.trim(), this.passwordInput);
+      HarmonyFeatureService.getInstance().triggerHaptic('success');
       this.toast(`登录成功：${acc.nickname}`);
       router.back();
     } catch (e) {
@@ -116,17 +188,7 @@ struct WebLoginPage {
       this.errorMsg = '请先粘贴 Cookie 或 Token';
       return;
     }
-    this.verifying = true;
-    this.errorMsg = '';
-    try {
-      const acc = await CloudServiceRegistry.getInstance().loginWithCredential(this.platform, this.manualInput.trim());
-      this.toast(`登录成功：${acc.nickname}`);
-      router.back();
-    } catch (e) {
-      this.errorMsg = (e as Error).message || '凭据无效或已过期';
-    } finally {
-      this.verifying = false;
-    }
+    await this.verifyAndSaveCredential(this.manualInput.trim(), '登录成功');
   }
 
   build() {
@@ -175,6 +237,45 @@ struct WebLoginPage {
       .padding({ left: 16, right: 16, top: Math.max(12, this.topAvoidVp), bottom: 10 })
       .backgroundColor($r('app.color.page_bg'))
 
+      // Installed App Quick Login Banner (HarmonyOS canOpenLink Detection!)
+      if (this.appStatus !== null && this.appStatus.installed) {
+        Row({ space: 10 }) {
+          Column({ space: 2 }) {
+            Text(`已检测到本机安装「${this.appStatus.appName}」App`)
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.brand_primary'))
+            Text(this.appStatus.guideText)
+              .fontSize(11)
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(2)
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+
+          Button('跳转便携登录')
+            .height(34)
+            .fontSize(12)
+            .backgroundColor($r('app.color.brand_primary'))
+            .fontColor('#FFFFFF')
+            .borderRadius(10)
+            .onClick(() => { this.launchInstalledApp(); })
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+        .margin({ left: 16, right: 16, bottom: 8 })
+        .borderRadius(14)
+        .backgroundColor($r('app.color.brand_primary_soft'))
+      }
+
+      if (this.statusTip.length > 0) {
+        Text(this.statusTip)
+          .fontSize(12)
+          .fontColor($r('app.color.status_success'))
+          .width('100%')
+          .padding({ left: 16, right: 16, bottom: 6 })
+      }
+
       if (this.errorMsg.length > 0) {
         Text(this.errorMsg)
           .fontSize(12)
@@ -189,13 +290,21 @@ struct WebLoginPage {
             .javaScriptAccess(true)
             .domStorageAccess(true)
             .userAgent(HttpClient.DEFAULT_UA)
+            .onLoadIntercept((event) => {
+              const reqUrl = event.data.getRequestUrl();
+              if (AppQuickLoginHelper.isExternalAppAuthScheme(reqUrl)) {
+                this.launchInstalledApp(reqUrl);
+                return true;
+              }
+              return false;
+            })
             .onPageBegin(() => { this.webLoading = true; })
             .onPageEnd(() => { this.webLoading = false; })
             .width('100%')
             .height('100%')
 
           Row({ space: 10 }) {
-            Text(this.webLoading ? '网页加载中…' : '在网页完成登录后点击右侧按钮捕获登录态')
+            Text(this.webLoading ? '网页加载中…' : '支持网页内一键拉起本机 App 授权，完成后点右侧捕获')
               .fontSize(12)
               .fontColor($r('app.color.text_secondary'))
               .layoutWeight(1)
@@ -261,16 +370,16 @@ struct WebLoginPage {
             .onChange((v: string) => { this.manualInput = v; this.errorMsg = ''; })
 
           Row({ space: 10 }) {
-            Button('从剪贴板粘贴')
-              .layoutWeight(1)
+            // HarmonyOS Security Control PasteButton (zero permission prompt!)
+            PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
               .height(42)
-              .backgroundColor($r('app.color.card_bg'))
-              .fontColor($r('app.color.text_primary'))
-              .borderRadius(10)
-              .onClick(async () => {
-                const clip = await ClipboardHelper.readText();
-                if (clip.trim().length > 0) {
-                  this.manualInput = clip;
+              .onClick(async (_event: ClickEvent, result: PasteButtonOnClickResult) => {
+                if (result === PasteButtonOnClickResult.SUCCESS) {
+                  const clip = await ClipboardHelper.readText();
+                  if (clip.trim().length > 0) {
+                    this.manualInput = clip;
+                    this.toast('已通过鸿蒙安全控件粘贴');
+                  }
                 }
               })
             Button(this.verifying ? '校验中…' : '校验并保存')
@@ -278,7 +387,7 @@ struct WebLoginPage {
               .height(42)
               .backgroundColor($r('app.color.brand_primary'))
               .fontColor('#FFFFFF')
-              .borderRadius(10)
+              .borderRadius(21)
               .enabled(!this.verifying)
               .onClick(() => { this.submitManual(); })
           }
