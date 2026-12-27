@@ -164,6 +164,24 @@ export struct ResolveTab {
     }
   }
 
+  /** 调起系统分享面板，把当前解析链接分享到其他应用（鸿蒙原生 sendData 通道） */
+  private async shareCurrentLink(): Promise<void> {
+    const raw = this.inputLink.trim().length > 0 ? this.inputLink.trim() : (this.session !== null ? this.session.rawUrl : '');
+    if (raw.length === 0) {
+      this.errorMsg = '当前没有可分享的链接';
+      return;
+    }
+    const pwd = this.inputPwd.trim();
+    const payload = pwd.length > 0 ? `${raw}\n提取码：${pwd}` : raw;
+    const ok = await HarmonyFeatureService.getInstance().shareText(payload, '云析 · 分享链接', '来自云析鸿蒙版');
+    if (ok) {
+      HarmonyFeatureService.getInstance().triggerHaptic('success');
+      this.errorMsg = '';
+    } else {
+      this.errorMsg = '未能唤起系统分享，请重试';
+    }
+  }
+
   private async startResolve(): Promise<void> {
     const raw = this.inputLink.trim();
     if (raw.length === 0) {
@@ -664,6 +682,14 @@ export struct ResolveTab {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
+
+        Button('分享')
+          .height(34)
+          .fontSize(12)
+          .backgroundColor($r('app.color.card_bg_elevated'))
+          .fontColor($r('app.color.text_primary'))
+          .borderRadius(10)
+          .onClick(() => { this.shareCurrentLink(); })
 
         if (this.videoWork !== null && this.videoWork.items.length > 1) {
           Button('全部下载')

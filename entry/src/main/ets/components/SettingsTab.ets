@@ -1,6 +1,7 @@
 import { promptAction } from '@kit.ArkUI';
 import { ClipboardHelper } from '../common/ClipboardHelper';
 import { CryptoUtils } from '../common/CryptoUtils';
+import { FileBackupService } from '../common/FileBackupService';
 import { HarmonyFeatureService } from '../common/HarmonyFeatureService';
 import { HttpClient } from '../common/HttpClient';
 import { APP_STORAGE_ACCENT_HEX, THEME_COLOR_PRESETS, ThemeColorPreset, ThemeManager, ThemeMode } from '../common/ThemeManager';
@@ -80,6 +81,7 @@ export struct SettingsTab {
   @State checkingUpdate: boolean = false;
   @State latestReleaseInfo: string = '';
   @State accountCount: number = 0;
+  @State lastSavedAt: string = '';
 
   aboutToAppear(): void {
     this.reload();
@@ -105,6 +107,7 @@ export struct SettingsTab {
     this.settings = draft;
     await StorageService.getInstance().saveSettings(draft);
     ThemeManager.apply(draft.themeMode, draft.themeSeedHex, draft.reduceMotion);
+    this.lastSavedAt = `已保存 · ${new Date().toLocaleTimeString()}`;
   }
 
   private getPlatformThreadCount(key: string): number {
@@ -222,6 +225,73 @@ export struct SettingsTab {
     }
   }
 
+  /** 加密备份写入系统文件（DocumentViewPicker，鸿蒙原生文件选择器） */
+  private async exportToSystemFile(): Promise<void> {
+    if (this.backupPassword.trim().length < 4) {
+      this.toast('请先设置至少 4 位备份加密密码');
+      return;
+    }
+    const authOk = await HarmonyFeatureService.getInstance().authenticateBiometric('验证身份以导出加密账号备份');
+    if (!authOk) {
+      this.toast('身份验证未通过，已取消导出');
+      return;
+    }
+    this.busyBackup = true;
+    try {
+      const accounts = StorageService.getInstance().getAllAccounts();
+      const plainObj: Record<string, Object> = {
+        'exportedAt': Date.now(),
+        'app': 'YunX-Harmony-API26',
+        'accounts': accounts,
+        'settings': this.settings
+      };
+      const encrypted = await CryptoUtils.encryptAesGcm(JSON.stringify(plainObj), this.backupPassword.trim());
+      const ctx = HarmonyFeatureService.getInstance().getContext();
+      if (ctx === null) {
+        this.toast('当前上下文不可用，请稍后再试');
+        return;
+      }
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const uri = await FileBackupService.getInstance().exportText(ctx, `yunx-backup-${stamp}.yunx`, encrypted);
+      if (uri.length === 0) {
+        this.toast('已取消保存');
+        return;
+      }
+      this.toast(`已保存 ${accounts.length} 个账号与全量设置到系统文件`);
+    } catch (e) {
+      this.toast((e as Error).message || '导出到系统文件失败');
+    } finally {
+      this.busyBackup = false;
+    }
+  }
+
+  /** 从系统文件导入加密备份 */
+  private async importFromSystemFile(): Promise<void> {
+    if (this.backupPassword.trim().length < 4) {
+      this.toast('请先输入备份加密密码');
+      return;
+    }
+    const ctx = HarmonyFeatureService.getInstance().getContext();
+    if (ctx === null) {
+      this.toast('当前上下文不可用，请稍后再试');
+      return;
+    }
+    this.busyBackup = true;
+    try {
+      const payload = (await FileBackupService.getInstance().importText(ctx)).trim();
+      if (payload.length === 0) {
+        this.toast('已取消导入');
+        return;
+      }
+      this.importPayload = payload;
+      await this.importEncryptedBackup();
+    } catch (e) {
+      this.toast((e as Error).message || '从系统文件导入失败');
+    } finally {
+      this.busyBackup = false;
+    }
+  }
+
   private async importEncryptedBackup(): Promise<void> {
     if (this.backupPassword.trim().length < 4 || this.importPayload.trim().length === 0) {
       this.toast('请填写解密密码并粘贴密文');
@@ -256,6 +326,18 @@ export struct SettingsTab {
     Stack() {
       Scroll() {
         Column({ space: 14 }) {
+          Row() {
+            Text('设置项修改后立即生效并持久化到本地')
+              .fontSize(11)
+              .fontColor($r('app.color.text_tertiary'))
+              .layoutWeight(1)
+            Text(this.lastSavedAt)
+              .fontSize(11)
+              .fontColor(this.accentHex)
+          }
+          .width('100%')
+          .padding({ left: 6, bottom: 2 })
+
           // 1. 下载分组（对齐安卓 section_download）
           this.sectionHeader('下载')
           Column({ space: 2 }) {
@@ -371,6 +453,24 @@ export struct SettingsTab {
                     this.toast('已填入剪贴板密文');
                   }
                 })
+            }.width('100%')
+            Row({ space: 10 }) {
+              Button('导出到系统文件')
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(13)
+                .backgroundColor($r('app.color.card_bg_elevated'))
+                .fontColor($r('app.color.text_primary'))
+                .borderRadius(10)
+                .onClick(() => { this.exportToSystemFile(); })
+              Button('从系统文件导入')
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(13)
+                .backgroundColor($r('app.color.card_bg_elevated'))
+                .fontColor($r('app.color.text_primary'))
+                .borderRadius(10)
+                .onClick(() => { this.importFromSystemFile(); })
             }.width('100%')
             if (this.importPayload.length > 0) {
               Button(this.busyBackup ? '解密中…' : '确认解密并恢复备份')

@@ -313,6 +313,7 @@ export class DownloadEngine {
           task.speedBytesPerSec,
           this.activeIds.size
         );
+        HarmonyFeatureService.getInstance().refreshServiceCards(this.activeIds.size, task.speedBytesPerSec);
       }
     }, 500);
 

@@ -1,4 +1,6 @@
-import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
+import { common, wantAgent, Want, WantAgent } from '@kit.AbilityKit';
+import { formBindingData, formProvider } from '@kit.FormKit';
+import { preferences } from '@kit.ArkData';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { vibrator } from '@kit.SensorServiceKit';
@@ -38,6 +40,91 @@ export class HarmonyFeatureService {
 
   getContext(): common.UIAbilityContext | null {
     return this.uiContext;
+  }
+
+  /** 桌面服务卡片注册时记录 formId，用于主进程实时刷新卡片内容 */
+  async registerFormId(formId: string): Promise<void> {
+    try {
+      const ctx = this.uiContext;
+      if (ctx === null) {
+        return;
+      }
+      const pref = await preferences.getPreferences(ctx, 'yunx_harmony_prefs');
+      const raw = (await pref.get('widget_form_ids', '')) as string;
+      const ids = raw.length > 0 ? raw.split(',').filter((v: string) => v.length > 0) : [];
+      if (ids.indexOf(formId) < 0) {
+        ids.push(formId);
+        await pref.put('widget_form_ids', ids.join(','));
+        await pref.flush();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /** 下载进度变化时实时刷新已添加的桌面服务卡片 */
+  async refreshServiceCards(activeCount: number, speedBytesPerSec: number): Promise<void> {
+    try {
+      const ctx = this.uiContext;
+      if (ctx === null) {
+        return;
+      }
+      const pref = await preferences.getPreferences(ctx, 'yunx_harmony_prefs');
+      const raw = (await pref.get('widget_form_ids', '')) as string;
+      if (raw.length === 0) {
+        return;
+      }
+      const ids = raw.split(',').filter((v: string) => v.length > 0);
+      const data: Record<string, Object> = {
+        'title': activeCount > 0 ? `云析 · 下载中 ${activeCount} 项` : '云析 · 极速解析',
+        'subtitle': activeCount > 0 ? `实时速率 ${FormatUtils.formatSpeed(speedBytesPerSec)}` : '10 大网盘 · 7 大视频平台',
+        'badge': activeCount > 0 ? '运行中' : 'API 26'
+      };
+      const binding = formBindingData.createFormBindingData(data);
+      for (let i = 0; i < ids.length; i++) {
+        try {
+          await formProvider.updateForm(ids[i], binding);
+        } catch {
+          // 卡片可能已被移除，忽略
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * 系统分享面板：把文本（解析链接 / 网盘分享）交给系统分享，唤起其他应用的分享选择器。
+   * 这是鸿蒙 NEXT 上「分享到微信/短信/其他网盘」的正规通道。
+   */
+  async shareText(text: string, title: string = '云析 · 分享链接', description: string = '来自云析鸿蒙版'): Promise<boolean> {
+    const ctx = this.uiContext;
+    if (ctx === null) {
+      return false;
+    }
+    const payload = text.trim();
+    if (payload.length === 0) {
+      return false;
+    }
+    const params: Record<string, Object> = {
+      'content': payload,
+      'key_subject': title,
+      'key_description': description
+    };
+    const entities: string[] = ['ohos.want.entity.data:text/plain'];
+    const shareWant: Want = {
+      action: 'ohos.want.action.sendData',
+      entities: entities,
+      uri: 'text/plain',
+      parameters: params
+    };
+    try {
+      await ctx.startAbility(shareWant);
+      return true;
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'shareText failed: %{public}s', JSON.stringify(err));
+      return false;
+    }
   }
 
   triggerHaptic(kind: 'light' | 'success' | 'warning' = 'light'): void {
