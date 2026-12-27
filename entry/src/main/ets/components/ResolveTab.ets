@@ -68,9 +68,17 @@ export struct ResolveTab {
     }
   }
 
+  private syncPwdFromInput(text: string): void {
+    const parsed = ShareLinkParser.parse(text);
+    if (parsed !== null && parsed.pwd.length > 0) {
+      this.inputPwd = parsed.pwd;
+    }
+  }
+
   onExternalLinkChange(): void {
     if (this.pendingLink.trim().length > 0) {
       this.inputLink = this.pendingLink;
+      this.syncPwdFromInput(this.pendingLink);
       this.onExternalLinkConsumed();
       this.startResolve();
     }
@@ -195,6 +203,9 @@ export struct ResolveTab {
       const registry = CloudServiceRegistry.getInstance();
       const parsed = ShareLinkParser.parse(raw);
       if (parsed !== null) {
+        if (this.inputPwd.trim().length === 0 && parsed.pwd.length > 0) {
+          this.inputPwd = parsed.pwd;
+        }
         const res = await registry.resolveShare(parsed, this.inputPwd);
         this.session = res.session;
         this.files = res.files;
@@ -462,11 +473,12 @@ export struct ResolveTab {
             .fontColor($r('app.color.text_primary'))
             .onChange((val: string) => {
               this.inputLink = val;
+              this.syncPwdFromInput(val);
               this.errorMsg = '';
             })
 
           Row({ space: 10 }) {
-            TextInput({ placeholder: '提取码（可选，自动识别）', text: this.inputPwd })
+            TextInput({ placeholder: '提取码(可选)', text: this.inputPwd })
               .layoutWeight(1)
               .height(42)
               .fontSize(14)

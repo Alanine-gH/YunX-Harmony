@@ -290,9 +290,10 @@ export class CloudServiceRegistry {
     }
     if (parsed.platform === SharePlatform.BAIDU) {
       const sekey = await this.baidu.verifyShare(parsed.shareId, pwd, cred);
-      const meta = await this.baidu.listShareWithMeta(parsed.shareId, sekey, '', cred);
+      const meta = await this.baidu.listShareWithMeta(parsed.shareId, sekey, '/', cred);
       const extra = `${meta.shareId}|${meta.uk}`;
-      const session = new ShareSession(SharePlatform.BAIDU, parsed.shareId, sekey, `百度网盘分享 ${parsed.shareId}`, parsed.rawUrl, pwd, '', extra);
+      const shareTitle = meta.title.length > 0 ? meta.title : `百度网盘分享 ${parsed.shareId}`;
+      const session = new ShareSession(SharePlatform.BAIDU, parsed.shareId, sekey, shareTitle, parsed.rawUrl, pwd, '/', extra);
       return { session: session, files: meta.files };
     }
     if (parsed.platform === SharePlatform.GUANGYA) {

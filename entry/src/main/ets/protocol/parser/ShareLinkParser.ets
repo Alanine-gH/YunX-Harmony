@@ -26,7 +26,8 @@ export class ShareLinkParser {
   private static readonly PWD_ALIPAN_TEXT_RE = /(?:提取码|访问码|密码)[：:\s]+([A-Za-z0-9]{4,8})/;
 
   static extractUrl(text: string): string {
-    const m = text.trim().match(ShareLinkParser.URL_RE);
+    const stitched = text.replace(/(https?:\/\/[^\s]*[-_/?&=])\s*[\r\n]+\s*([A-Za-z0-9_\-/?&=%.]+)/g, '$1$2');
+    const m = stitched.trim().match(ShareLinkParser.URL_RE);
     if (!m) {
       return '';
     }

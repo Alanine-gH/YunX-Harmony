@@ -12,6 +12,7 @@ import { platformRootDir } from '../main/ets/protocol/other/OtherDrivesApi';
 import { VideoResolveApi, getVideoPlatformName } from '../main/ets/protocol/video/VideoResolveApi';
 import { AppQuickLoginHelper } from '../main/ets/protocol/AppQuickLoginHelper';
 import { StorageService } from '../main/ets/data/StorageService';
+import { BaiduApi } from '../main/ets/protocol/baidu/BaiduApi';
 import { InputTarget, ShareExpire, ShareExpireHelper, SharePlatform, VideoPlatform } from '../main/ets/model/ShareModels';
 
 export default function localUnitTest(): void {
@@ -235,6 +236,18 @@ export default function localUnitTest(): void {
       expect(merged.biometricLockEnabled).assertTrue();
       expect(merged.harmonyContinuationEnabled).assertTrue();
       expect(merged.linkOpenMap['alipan']).assertTrue();
+    });
+
+    it('baiduSekeyNoDoubleEncodeAndLineWrappedUrl', 0, () => {
+      const encodedRandsk = 'abc%2B123%2Fdef%3D';
+      expect(BaiduApi.normalizeSekey(encodedRandsk)).assertEqual(encodedRandsk);
+      expect(BaiduApi.normalizeSekey('abc+123=')).assertEqual('abc%2B123%3D');
+      expect(BaiduApi.appendBdclndCookie('', encodedRandsk)).assertEqual(`BDCLND=${encodedRandsk}`);
+      expect(BaiduApi.appendBdclndCookie('BDUSS=xyz', encodedRandsk)).assertEqual(`BDUSS=xyz; BDCLND=${encodedRandsk}`);
+      const wrapped = ShareLinkParser.parse('https://pan.baidu.com/s/1uX-\nYcOyonI7ALNkEY-WtnQ?pwd=c26c');
+      expect(wrapped !== null).assertTrue();
+      expect(wrapped!.shareId).assertEqual('uX-YcOyonI7ALNkEY-WtnQ');
+      expect(wrapped!.pwd).assertEqual('c26c');
     });
   });
 }

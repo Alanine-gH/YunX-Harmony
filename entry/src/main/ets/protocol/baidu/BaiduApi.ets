@@ -2,6 +2,7 @@ import { HttpClient } from '../../common/HttpClient';
 import { DownloadLink, QuotaInfo, ShareExpire, ShareExpireHelper, ShareFile, ShareInfo } from '../../model/ShareModels';
 
 export interface BaiduShareListResult {
+  title: string;
   shareId: string;
   uk: string;
   files: ShareFile[];
@@ -52,30 +53,67 @@ export class BaiduApi {
     }
   }
 
+  static normalizeSekey(sekey: string): string {
+    const s = sekey.trim();
+    if (s.length === 0) {
+      return '';
+    }
+    // Baidu /share/verify returns randsk already URL-encoded (e.g. %2B/%2F/%3D). Do not double-encode.
+    return /%[0-9A-Fa-f]{2}/.test(s) ? s : encodeURIComponent(s);
+  }
+
+  static appendBdclndCookie(cookie: string, sekey: string): string {
+    const safeSekey = BaiduApi.normalizeSekey(sekey);
+    const base = cookie.trim();
+    if (safeSekey.length === 0 || base.includes('BDCLND=')) {
+      return base;
+    }
+    return base.length > 0 ? `${base}; BDCLND=${safeSekey}` : `BDCLND=${safeSekey}`;
+  }
+
   async verifyShare(surl: string, pwd: string, cookie: string = ''): Promise<string> {
     if (pwd.trim().length === 0) {
       return '';
     }
     const url = `https://pan.baidu.com/share/verify?surl=${encodeURIComponent(surl)}`;
-    const resp = await HttpClient.postForm(url, `pwd=${encodeURIComponent(pwd.trim())}`, this.headers(cookie, `https://pan.baidu.com/s/1${surl}`));
+    const body = `pwd=${encodeURIComponent(pwd.trim())}&vcode_str=&vcode=`;
+    const resp = await HttpClient.postForm(url, body, this.headers(cookie, `https://pan.baidu.com/s/${surl}`));
     const json = resp.jsonObject();
     const errno = Number(json['errno'] ?? -1);
     if (errno !== 0) {
       throw new Error(errno === -9 ? '百度网盘提取码错误' : `验证百度网盘分享失败 (errno=${errno})`);
     }
-    return String(json['randsk'] ?? '');
+    const randsk = String(json['randsk'] ?? '').trim();
+    if (randsk.length === 0) {
+      throw new Error('百度网盘未返回分享密钥');
+    }
+    return randsk;
   }
 
   async listShareWithMeta(surl: string, sekey: string, dir: string = '', cookie: string = ''): Promise<BaiduShareListResult> {
-    const isRoot = dir.trim().length === 0 || dir === '/' ? '1' : '0';
-    const dirParam = dir.trim().length > 0 ? `&dir=${encodeURIComponent(dir)}` : '';
-    const sekeyParam = sekey.length > 0 ? `&sekey=${encodeURIComponent(sekey)}` : '';
-    const url = `https://pan.baidu.com/rest/2.0/xpan/share?method=list&shorturl=${encodeURIComponent(surl)}&root=${isRoot}${dirParam}${sekeyParam}&page=1&num=100`;
-    const resp = await HttpClient.get(url, this.headers(cookie, `https://pan.baidu.com/s/1${surl}`));
+    const effectiveDir = dir.trim().length > 0 ? dir.trim() : '/';
+    const isRoot = effectiveDir === '/' ? '1' : '0';
+    const dirParam = `&dir=${encodeURIComponent(effectiveDir)}`;
+    const safeSekey = BaiduApi.normalizeSekey(sekey);
+    const sekeyParam = safeSekey.length > 0 ? `&sekey=${safeSekey}` : '';
+    const url = `https://pan.baidu.com/rest/2.0/xpan/share?method=list&shorturl=${encodeURIComponent(surl)}&page=1&num=100&root=${isRoot}${dirParam}${sekeyParam}`;
+    const authCookie = BaiduApi.appendBdclndCookie(cookie, safeSekey);
+    const resp = await HttpClient.get(url, this.headers(authCookie, `https://pan.baidu.com/s/${surl}`));
     const json = resp.jsonObject();
-    if (Number(json['errno'] ?? -1) !== 0) {
-      throw new Error(`获取百度网盘分享列表失败 (errno=${json['errno']})`);
+    const errno = Number(json['errno'] ?? -1);
+    if (errno !== 0) {
+      if (safeSekey.length === 0) {
+        throw new Error(errno === -6 ? '该分享需要提取码，或需要登录百度网盘 (errno=-6)' : `该分享需要提取码 (errno=${errno})`);
+      }
+      if (errno === -9) {
+        throw new Error('百度网盘提取码错误或验证已失效 (errno=-9)');
+      }
+      if (errno === -7) {
+        throw new Error('该百度网盘分享链接已失效或已取消 (errno=-7)');
+      }
+      throw new Error(`获取百度网盘分享列表失败 (errno=${errno})`);
     }
+    const title = String(json['title'] ?? '').trim();
     const shareId = String(json['share_id'] ?? '');
     const uk = String(json['uk'] ?? '');
     const list = (json['list'] as Record<string, Object>[]) ?? [];
@@ -90,13 +128,13 @@ export class BaiduApi {
         String(item['server_filename'] ?? ''),
         isdir ? 0 : Number(item['size'] ?? 0),
         isdir,
-        dir,
+        effectiveDir,
         '',
         String(item['server_mtime'] ?? ''),
         fsid
       ));
     }
-    return { shareId: shareId, uk: uk, files: out };
+    return { title: title, shareId: shareId, uk: uk, files: out };
   }
 
   async saveShareFiles(shareId: string, uk: string, sekey: string, files: ShareFile[], toDir: string, cookie: string): Promise<void> {
@@ -110,9 +148,11 @@ export class BaiduApi {
       fsIds.push(id);
     }
     const targetPath = toDir.trim().length > 0 ? toDir : '/';
-    const url = `https://pan.baidu.com/share/transfer?shareid=${encodeURIComponent(shareId)}&from=${encodeURIComponent(uk)}&bdstoken=${encodeURIComponent(bdstoken)}&channel=chunlei&web=1&app_id=250528&clienttype=0`;
+    const safeSekey = BaiduApi.normalizeSekey(sekey);
+    const sekeyQuery = safeSekey.length > 0 ? `&sekey=${safeSekey}` : '';
+    const url = `https://pan.baidu.com/share/transfer?shareid=${encodeURIComponent(shareId)}&from=${encodeURIComponent(uk)}&channel=chunlei${sekeyQuery}&ondup=newcopy&web=1&app_id=250528&bdstoken=${encodeURIComponent(bdstoken)}&clienttype=0`;
     const body = `fsidlist=${encodeURIComponent(JSON.stringify(fsIds))}&path=${encodeURIComponent(targetPath)}`;
-    const effectiveCookie = sekey.length > 0 ? `${cookie.trim()}; BDCLND=${encodeURIComponent(sekey)}` : cookie;
+    const effectiveCookie = BaiduApi.appendBdclndCookie(cookie, safeSekey);
     const resp = await HttpClient.postForm(url, body, this.headers(effectiveCookie, 'https://pan.baidu.com/s/'));
     const errno = Number(resp.jsonObject()['errno'] ?? -1);
     if (errno !== 0) {
