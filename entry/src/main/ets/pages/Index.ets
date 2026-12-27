@@ -56,6 +56,7 @@ struct Index {
   @State driveRefreshTick: number = 0;
   @State pendingResolveLink: string = '';
   @State resolveOverlayTrigger: string = '';
+  @State driveSortTrigger: number = 0;
   @State driveHideUnlogged: boolean = false;
   @State detectedClipText: string = '';
   @State detectedClipLabel: string = '';
@@ -170,13 +171,17 @@ struct Index {
       return;
     }
     this.lastClipChecked = trimmed;
+    const linkMap = StorageService.getInstance().getSettings().linkOpenMap;
     const parsed = ShareLinkParser.parse(trimmed);
     if (parsed !== null) {
+      if (linkMap[parsed.platform] === false) {
+        return;
+      }
       this.detectedClipText = trimmed;
       this.detectedClipLabel = `检测到 ${getPlatformName(parsed.platform)} 分享链接`;
       return;
     }
-    if (LinkInputRouter.targetOf(trimmed) === InputTarget.VIDEO) {
+    if (LinkInputRouter.targetOf(trimmed) === InputTarget.VIDEO && linkMap['video'] !== false) {
       this.detectedClipText = trimmed;
       this.detectedClipLabel = '检测到视频 / 图文作品链接';
     }
@@ -248,6 +253,13 @@ struct Index {
           .borderRadius(16)
           .onClick(() => { this.resolveOverlayTrigger = `bookmark_${Date.now()}`; })
       } else if (this.currentTab === 1) {
+        Button('排序')
+          .height(32)
+          .fontSize(12)
+          .backgroundColor($r('app.color.card_bg'))
+          .fontColor($r('app.color.text_primary'))
+          .borderRadius(16)
+          .onClick(() => { this.driveSortTrigger++; })
         Button(this.driveHideUnlogged ? '显示全部' : '仅看已登录')
           .height(32)
           .fontSize(12)
@@ -331,7 +343,7 @@ struct Index {
             onExternalLinkConsumed: () => { this.pendingResolveLink = ''; }
           })
         } else if (this.currentTab === 1) {
-          DriveTab({ refreshTick: this.driveRefreshTick, hideUnlogged: this.driveHideUnlogged })
+          DriveTab({ refreshTick: this.driveRefreshTick, hideUnlogged: this.driveHideUnlogged, sortTrigger: this.driveSortTrigger })
         } else if (this.currentTab === 2) {
           DownloadTab()
         } else {

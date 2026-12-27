@@ -226,13 +226,47 @@ export class DownloadEngine {
     }
   }
 
+  private async sleepMs(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void) => {
+      setTimeout(() => { resolve(); }, ms);
+    });
+  }
+
+  private async executeWithRetry(task: DownloadTaskRecord): Promise<void> {
+    const maxRetries = Math.max(0, Math.min(10, StorageService.getInstance().getSettings().downloadRetryCount));
+    let attempt = 0;
+    while (true) {
+      try {
+        await this.executeTask(task);
+        return;
+      } catch (err) {
+        if (this.cancelledIds.has(task.id)) {
+          return;
+        }
+        if (attempt >= maxRetries) {
+          throw err as Error;
+        }
+        attempt++;
+        const delay = Math.min(8000, attempt * 1500);
+        task.errorMessage = `下载中断，正在第 ${attempt}/${maxRetries} 次自动重试…`;
+        StorageService.getInstance().addDiagnosticLog('DownloadRetry', `${task.fileName} attempt=${attempt}: ${(err as Error).message}`);
+        this.persistAndNotify(false);
+        await this.sleepMs(delay);
+        if (this.cancelledIds.has(task.id)) {
+          return;
+        }
+      }
+    }
+  }
+
   private runTask(task: DownloadTaskRecord): void {
-    this.executeTask(task)
+    this.executeWithRetry(task)
       .catch((err: Error) => {
         if (!this.cancelledIds.has(task.id)) {
           task.status = DownloadStatus.FAILED;
           task.speedBytesPerSec = 0;
           task.errorMessage = err.message.length > 0 ? err.message : '下载失败';
+          StorageService.getInstance().addDiagnosticLog('DownloadFail', `${task.fileName}: ${task.errorMessage}`);
           this.persistAndNotify(true);
         }
       })

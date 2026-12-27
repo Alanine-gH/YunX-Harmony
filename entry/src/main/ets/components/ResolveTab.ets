@@ -670,7 +670,7 @@ export struct ResolveTab {
       .width('100%')
       .padding({ left: 16, right: 16, top: 12 })
 
-      if (this.videoWork !== null && this.videoWork.coverUrl.length > 0) {
+      if (this.videoWork !== null && this.videoWork.coverUrl.length > 0 && StorageService.getInstance().getSettings().cloudThumbnails) {
         Image(this.videoWork.coverUrl)
           .width('100%')
           .height(180)
@@ -837,7 +837,7 @@ export struct ResolveTab {
                     .fontSize(14)
                     .fontWeight(FontWeight.Medium)
                     .fontColor($r('app.color.text_primary'))
-                    .maxLines(1)
+                    .maxLines(StorageService.getInstance().getSettings().fileNameMultiLine ? 3 : 1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                   Text(file.isdir ? '文件夹' : `${FormatUtils.formatBytes(file.fsize)}${file.modifyTime.length > 0 ? ' · ' + FormatUtils.formatTimestamp(file.modifyTime) : ''}`)
                     .fontSize(12)

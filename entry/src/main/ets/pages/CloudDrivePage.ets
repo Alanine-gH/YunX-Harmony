@@ -3,6 +3,7 @@ import { APP_STORAGE_TOP_AVOID_VP } from '../common/BreakpointSystem';
 import { ClipboardHelper } from '../common/ClipboardHelper';
 import { FormatUtils } from '../common/FormatUtils';
 import { DownloadEngine } from '../download/DownloadEngine';
+import { StorageService } from '../data/StorageService';
 import { CloudServiceRegistry } from '../protocol/CloudServiceRegistry';
 import { platformRootDir } from '../protocol/other/OtherDrivesApi';
 import {
@@ -484,7 +485,7 @@ struct CloudDrivePage {
                       .fontSize(14)
                       .fontWeight(FontWeight.Medium)
                       .fontColor($r('app.color.text_primary'))
-                      .maxLines(1)
+                      .maxLines(StorageService.getInstance().getSettings().fileNameMultiLine ? 3 : 1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                     Text(file.isdir ? '文件夹' : `${FormatUtils.formatBytes(file.fsize)}${file.modifyTime.length > 0 ? ' · ' + FormatUtils.formatTimestamp(file.modifyTime) : ''}`)
                       .fontSize(11)

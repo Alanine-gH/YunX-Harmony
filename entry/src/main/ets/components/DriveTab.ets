@@ -3,6 +3,7 @@ import { BreakpointSystem, BreakpointType, APP_STORAGE_BREAKPOINT } from '../com
 import { ClipboardHelper } from '../common/ClipboardHelper';
 import { FormatUtils } from '../common/FormatUtils';
 import { StorageService } from '../data/StorageService';
+import { HarmonyFeatureService } from '../common/HarmonyFeatureService';
 import { AppQuickLoginHelper, InstalledAppStatus } from '../protocol/AppQuickLoginHelper';
 import { CloudServiceRegistry } from '../protocol/CloudServiceRegistry';
 import {
@@ -20,9 +21,12 @@ export struct DriveTab {
   @StorageProp(APP_STORAGE_BREAKPOINT) breakpoint: BreakpointType = 'sm';
   @Prop @Watch('onRefreshTrigger') refreshTick: number = 0;
   @Prop hideUnlogged: boolean = false;
+  @Prop @Watch('onSortTrigger') sortTrigger: number = 0;
 
   @State accountsMap: Map<SharePlatform, AccountRecord[]> = new Map<SharePlatform, AccountRecord[]>();
   @State installedApps: Map<SharePlatform, InstalledAppStatus> = new Map<SharePlatform, InstalledAppStatus>();
+  @State driveOrder: string[] = [];
+  @State showSortSheet: boolean = false;
   @State quotaMap: Map<SharePlatform, QuotaInfo> = new Map<SharePlatform, QuotaInfo>();
   @State loadingQuotas: boolean = false;
   @State managingPlatform: SharePlatform | null = null;
@@ -37,6 +41,12 @@ export struct DriveTab {
     this.reloadAll(true);
   }
 
+  onSortTrigger(): void {
+    if (this.sortTrigger > 0) {
+      this.showSortSheet = true;
+    }
+  }
+
   private reloadAll(fetchQuotas: boolean): void {
     const st = StorageService.getInstance();
     const nextAcc = new Map<SharePlatform, AccountRecord[]>();
@@ -46,6 +56,7 @@ export struct DriveTab {
     }
     this.accountsMap = nextAcc;
     this.installedApps = AppQuickLoginHelper.detectAllInstalledApps();
+    this.driveOrder = st.getSettings().driveOrder;
     if (fetchQuotas) {
       this.loadQuotas();
     }
@@ -74,12 +85,59 @@ export struct DriveTab {
     this.loadingQuotas = false;
   }
 
-  private visiblePlatforms(): PlatformMeta[] {
-    if (!this.hideUnlogged) {
-      return CLOUD_PLATFORMS;
+  private orderedPlatforms(): PlatformMeta[] {
+    if (this.driveOrder.length === 0) {
+      return CLOUD_PLATFORMS.slice();
     }
-    const filtered = CLOUD_PLATFORMS.filter((m: PlatformMeta) => (this.accountsMap.get(m.platform)?.length ?? 0) > 0);
-    return filtered.length > 0 ? filtered : CLOUD_PLATFORMS;
+    const out: PlatformMeta[] = [];
+    for (let i = 0; i < this.driveOrder.length; i++) {
+      const found = CLOUD_PLATFORMS.find((m: PlatformMeta) => m.platform === this.driveOrder[i]);
+      if (found) {
+        out.push(found);
+      }
+    }
+    for (let i = 0; i < CLOUD_PLATFORMS.length; i++) {
+      const cur = CLOUD_PLATFORMS[i];
+      if (!out.some((x: PlatformMeta) => x.platform === cur.platform)) {
+        out.push(cur);
+      }
+    }
+    return out;
+  }
+
+  private async movePlatformOrder(platform: SharePlatform, delta: number): Promise<void> {
+    const list = this.orderedPlatforms().map((m: PlatformMeta) => m.platform as string);
+    const idx = list.indexOf(platform);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) {
+      return;
+    }
+    const tmp = list[idx];
+    list[idx] = list[nextIdx];
+    list[nextIdx] = tmp;
+    this.driveOrder = list;
+    const st = StorageService.getInstance();
+    const s = st.getSettings();
+    s.driveOrder = list;
+    await st.saveSettings(s);
+  }
+
+  private async resetPlatformOrder(): Promise<void> {
+    this.driveOrder = [];
+    const st = StorageService.getInstance();
+    const s = st.getSettings();
+    s.driveOrder = [];
+    await st.saveSettings(s);
+    this.toast('已恢复默认网盘排序');
+  }
+
+  private visiblePlatforms(): PlatformMeta[] {
+    const ordered = this.orderedPlatforms();
+    if (!this.hideUnlogged) {
+      return ordered;
+    }
+    const filtered = ordered.filter((m: PlatformMeta) => (this.accountsMap.get(m.platform)?.length ?? 0) > 0);
+    return filtered.length > 0 ? filtered : ordered;
   }
 
   private primaryOf(platform: SharePlatform): AccountRecord | null {
@@ -172,6 +230,9 @@ export struct DriveTab {
 
       if (this.managingPlatform !== null) {
         this.buildAccountManageOverlay(this.managingPlatform)
+      }
+      if (this.showSortSheet) {
+        this.buildSortOverlay()
       }
     }
     .width('100%')
@@ -269,6 +330,47 @@ export struct DriveTab {
   }
 
   @Builder
+  buildSortOverlay() {
+    Column() {
+      Column({ space: 10 }) {
+        Row() {
+          Text('网盘卡片排序（对齐安卓排序管理）')
+            .fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).layoutWeight(1)
+          Button('重置')
+            .height(28).fontSize(11).backgroundColor($r('app.color.card_bg_elevated')).fontColor($r('app.color.text_secondary'))
+            .margin({ right: 6 })
+            .onClick(() => { this.resetPlatformOrder(); })
+          Button('完成')
+            .height(28).fontSize(11).backgroundColor($r('app.color.brand_primary')).fontColor('#FFFFFF')
+            .onClick(() => { this.showSortSheet = false; })
+        }.width('100%')
+        List({ space: 6 }) {
+          ForEach(this.orderedPlatforms(), (m: PlatformMeta, idx: number) => {
+            ListItem() {
+              Row({ space: 8 }) {
+                PlatformAvatar({ platform: m.platform, avatarSize: 28 })
+                Text(m.name).fontSize(13).fontColor($r('app.color.text_primary')).layoutWeight(1)
+                Button('↑')
+                  .width(32).height(28).fontSize(12).backgroundColor($r('app.color.card_bg_elevated')).fontColor($r('app.color.text_primary'))
+                  .enabled(idx > 0)
+                  .onClick(() => { this.movePlatformOrder(m.platform, -1); })
+                Button('↓')
+                  .width(32).height(28).fontSize(12).backgroundColor($r('app.color.card_bg_elevated')).fontColor($r('app.color.text_primary'))
+                  .enabled(idx < CLOUD_PLATFORMS.length - 1)
+                  .onClick(() => { this.movePlatformOrder(m.platform, 1); })
+              }
+              .width('100%').padding(8).borderRadius(10).backgroundColor($r('app.color.card_bg'))
+            }
+          }, (m: PlatformMeta) => `sort_${m.platform}`)
+        }
+        .constraintSize({ maxHeight: 360 }).width('100%')
+      }
+      .width('90%').constraintSize({ maxWidth: 440 }).padding(16).borderRadius(16).backgroundColor($r('app.color.page_bg'))
+    }
+    .width('100%').height('100%').backgroundColor('#80000000').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
   buildAccountManageOverlay(platform: SharePlatform) {
     Column() {
       Column({ space: 12 }) {
@@ -333,8 +435,13 @@ export struct DriveTab {
                     .fontSize(11)
                     .backgroundColor($r('app.color.card_bg'))
                     .fontColor($r('app.color.text_primary'))
-                    .onClick(() => {
-                      ClipboardHelper.copyText(acc.refreshToken.length > 0 ? acc.refreshToken : acc.credential);
+                    .onClick(async () => {
+                      const ok = await HarmonyFeatureService.getInstance().authenticateBiometric('验证身份以复制网盘凭据');
+                      if (!ok) {
+                        this.toast('身份验证未通过');
+                        return;
+                      }
+                      await ClipboardHelper.copyText(acc.refreshToken.length > 0 ? acc.refreshToken : acc.credential);
                       this.toast('凭据已复制到剪贴板');
                     })
                   Button('备注')

@@ -6,6 +6,8 @@
     { "name": "EntryAbility_label", "value": "云析" },
     { "name": "shortcut_resolve_label", "value": "剪贴板极速解析" },
     { "name": "shortcut_downloads_label", "value": "下载任务管理" },
-    { "name": "shortcut_drives_label", "value": "我的网盘账号" }
+    { "name": "shortcut_drives_label", "value": "我的网盘账号" },
+    { "name": "widget_display_name", "value": "云析极速解析" },
+    { "name": "widget_desc", "value": "桌面一键剪贴板解析、查看下载管理与网盘账号" }
   ]
 }

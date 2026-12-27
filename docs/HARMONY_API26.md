@@ -13,7 +13,7 @@
 - **个人云盘全功能管理**：空间容量汇总、目录浏览、全局搜索、新建文件夹、重命名、目标目录选择弹窗移动、删除/移入回收站、创建分享链接（永久/1天/7天/30天 + 提取码）、单文件及整夹递归批量下载。
 - **已安装 App 便携登录与多账号**：集成 `AppQuickLoginHelper`（`bundleManager.canOpenLink` + 14 个网盘 `querySchemes`），检测到手机已装对应网盘 App 时可一键跳转并在 `ArkWeb` 中自动拦截 OAuth Scheme 拉起本机客户端授权，支持 `yunx://auth/callback` 回调、123 云盘账密直登与鸿蒙 `PasteButton` 安全粘贴；支持同平台多账号与 AES-256-GCM 加密备份（可配生物识别锁）。
 - **安卓布局与桌面/安卓全量设置中心**：保留 `CYQawa/YunX` 顶栏/底栏布局与 MD3 分组卡片风格，完整覆盖按平台独立下载线程数、并发/限速/重试、百度 CDN/P2P 参数、动态主题种子色、代理与 GitHub 镜像、逐平台链接唤起开关、诊断日志与更新检查。
-- **鸿蒙 API 26 原生能力**：`DATA_TRANSFER` 后台长时任务 + 实况下载进度通知、`onContinue` 跨端接续、`shortcuts_config.json` 桌面长按快捷方式、`allowDrop` 拖入链接解析、`userAuth` 生物识别锁与 `vibrator` 触感反馈。
+- **鸿蒙 API 26 原生能力**：**桌面服务卡片**（`EntryFormAbility` 2×2 / 2×4）、`DATA_TRANSFER` 后台长时任务 + 实况下载进度通知、`onContinue` 跨端接续、`shortcuts_config.json` 桌面长按快捷方式、`allowDrop` 拖入链接解析、`userAuth` 生物识别锁与 `vibrator` 触感反馈。
 - **原生多线程直写分片下载引擎**：基于 `@kit.NetworkKit` 流式下载与 `@kit.CoreFileKit` 随机偏移写入，支持并发 Range 分片、断点续传、实时网速/剩余时间计算、临时转存文件下载后自动清理，以及通过系统 `DocumentViewPicker` 导出到公共文件目录。
 - **API 26 多端响应式 UI**：自动感知窗口宽度与避让区，手机端采用底部导航栏，平板与 2in1 端切换为左侧导航栏与多列网盘网格，原生支持跟随系统 / 浅色 / 深色主题。
 
