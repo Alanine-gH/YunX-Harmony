@@ -339,29 +339,25 @@ struct CloudDrivePage {
               .fontSize(17)
               .fontWeight(FontWeight.Bold)
               .fontColor($r('app.color.text_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text(this.quota !== null
               ? `共 ${this.files.length} 项 · ${FormatUtils.formatBytes(this.quota.used)} / ${FormatUtils.formatBytes(this.quota.total)}`
               : `共 ${this.files.length} 项`)
               .fontSize(11)
               .fontColor($r('app.color.text_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
 
-          Button('搜')
-            .width(34)
+          Button('搜索')
             .height(34)
             .fontSize(12)
             .backgroundColor($r('app.color.card_bg'))
             .fontColor($r('app.color.text_primary'))
             .onClick(() => { this.showSearch = !this.showSearch; })
-
-          Button('+目录')
-            .height(34)
-            .fontSize(12)
-            .backgroundColor($r('app.color.card_bg'))
-            .fontColor($r('app.color.brand_primary'))
-            .onClick(() => { this.mkdirName = ''; this.showMkdir = true; })
 
           Button(this.multiSelect ? '完成' : '多选')
             .height(34)
@@ -373,9 +369,24 @@ struct CloudDrivePage {
         .width('100%')
         .padding({ left: 16, right: 16, top: Math.max(12, this.topAvoidVp) })
 
-        // Alipan Resource / Backup switch
-        if (this.platform === SharePlatform.ALIPAN) {
-          Row({ space: 8 }) {
+        // 操作区：新建目录 / 刷新 /（阿里云盘）资源库-备份盘切换
+        Row({ space: 8 }) {
+          Button('+ 新建目录')
+            .height(32)
+            .fontSize(12)
+            .backgroundColor($r('app.color.card_bg'))
+            .fontColor($r('app.color.brand_primary'))
+            .onClick(() => { this.mkdirName = ''; this.showMkdir = true; })
+
+          Button('刷新')
+            .height(32)
+            .fontSize(12)
+            .backgroundColor($r('app.color.card_bg'))
+            .fontColor($r('app.color.text_secondary'))
+            .onClick(() => { this.loadDir(this.currentDirFid()); })
+
+          if (this.platform === SharePlatform.ALIPAN) {
+            Blank()
             Button('资源库')
               .height(32)
               .fontSize(12)
@@ -398,17 +409,10 @@ struct CloudDrivePage {
                   this.resetAndLoad();
                 }
               })
-            Blank()
-            Button('刷新')
-              .height(32)
-              .fontSize(12)
-              .backgroundColor($r('app.color.card_bg'))
-              .fontColor($r('app.color.text_secondary'))
-              .onClick(() => { this.loadDir(this.currentDirFid()); })
           }
-          .width('100%')
-          .padding({ left: 16, right: 16 })
         }
+        .width('100%')
+        .padding({ left: 16, right: 16 })
 
         if (this.showSearch) {
           Row({ space: 8 }) {
@@ -473,6 +477,7 @@ struct CloudDrivePage {
           List({ space: 8 }) {
             ForEach(this.files, (file: ShareFile) => {
               ListItem() {
+                Column({ space: 10 }) {
                 Row({ space: 10 }) {
                   if (this.multiSelect) {
                     Checkbox()
@@ -490,53 +495,74 @@ struct CloudDrivePage {
                     Text(file.isdir ? '文件夹' : `${FormatUtils.formatBytes(file.fsize)}${file.modifyTime.length > 0 ? ' · ' + FormatUtils.formatTimestamp(file.modifyTime) : ''}`)
                       .fontSize(11)
                       .fontColor($r('app.color.text_tertiary'))
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
                   }
                   .layoutWeight(1)
+                  .constraintSize({ minWidth: 96 })
                   .alignItems(HorizontalAlign.Start)
+                  .onClick(() => {
+                    if (this.multiSelect) {
+                      this.toggleSelect(file.fid);
+                    } else if (file.isdir) {
+                      this.crumbs = [...this.crumbs, { fid: file.fid, name: file.fname }];
+                      this.loadDir(file.fid);
+                    }
+                  })
 
                   if (!this.multiSelect) {
+                    Button(file.isdir ? '整夹下' : '下载')
+                      .height(30)
+                      .fontSize(12)
+                      .backgroundColor($r('app.color.brand_primary'))
+                      .fontColor('#FFFFFF')
+                      .borderRadius(8)
+                      .onClick(() => { this.doDownload([file]); })
+                  }
+                }
+                .width('100%')
+
+                if (!this.multiSelect) {
+                  Row({ space: 8 }) {
                     Button('改名')
-                      .height(28)
-                      .fontSize(11)
+                      .layoutWeight(1)
+                      .height(30)
+                      .fontSize(12)
                       .backgroundColor($r('app.color.card_bg_elevated'))
                       .fontColor($r('app.color.text_secondary'))
-                      .onClick(() => { this.renameTarget = file; this.renameInput = file.fname; })
+                      .borderRadius(8)
+                      .onClick(() => {
+                        this.renameTarget = file;
+                        this.renameInput = file.fname;
+                      })
                     Button('移动')
-                      .height(28)
-                      .fontSize(11)
+                      .layoutWeight(1)
+                      .height(30)
+                      .fontSize(12)
                       .backgroundColor($r('app.color.card_bg_elevated'))
                       .fontColor($r('app.color.text_secondary'))
+                      .borderRadius(8)
                       .onClick(() => { this.openMoveSheet([file]); })
                     Button('分享')
-                      .height(28)
-                      .fontSize(11)
+                      .layoutWeight(1)
+                      .height(30)
+                      .fontSize(12)
                       .backgroundColor($r('app.color.brand_primary_soft'))
                       .fontColor($r('app.color.brand_primary'))
+                      .borderRadius(8)
                       .onClick(() => {
                         this.shareTargets = [file];
                         this.sharePasscode = FormatUtils.generateRandomPasscode(4);
                         this.showShareDialog = true;
                       })
-                    Button(file.isdir ? '整夹下' : '下载')
-                      .height(28)
-                      .fontSize(11)
-                      .backgroundColor($r('app.color.brand_primary'))
-                      .fontColor('#FFFFFF')
-                      .onClick(() => { this.doDownload([file]); })
                   }
+                  .width('100%')
                 }
+              }
                 .width('100%')
                 .padding(12)
                 .borderRadius(12)
                 .backgroundColor($r('app.color.card_bg'))
-                .onClick(() => {
-                  if (this.multiSelect) {
-                    this.toggleSelect(file.fid);
-                  } else if (file.isdir) {
-                    this.crumbs = [...this.crumbs, { fid: file.fid, name: file.fname }];
-                    this.loadDir(file.fid);
-                  }
-                })
               }
             }, (file: ShareFile) => file.fid)
           }
