@@ -319,7 +319,7 @@ struct WebLoginPage {
       .backgroundColor($r('app.color.page_bg'))
 
       // Installed App Quick Login Banner
-      if (this.appStatus !== null && this.appStatus.installed) {
+      if (this.appStatus !== null && this.appStatus.installed && this.platform !== SharePlatform.XUNLEI) {
         Row({ space: 10 }) {
           Column({ space: 2 }) {
             Text(`已检测到本机安装「${this.appStatus.appName}」App`)
@@ -376,7 +376,8 @@ struct WebLoginPage {
             .userAgent(MOBILE_WEB_UA)
             .onLoadIntercept((event) => {
               const reqUrl = event.data.getRequestUrl();
-              if (AppQuickLoginHelper.isExternalAppAuthScheme(reqUrl)) {
+              // 迅雷 App 授权无回调通道，跳走只会「没反应」；保持网页登录，靠 localStorage 捕获凭据
+              if (this.platform !== SharePlatform.XUNLEI && AppQuickLoginHelper.isExternalAppAuthScheme(reqUrl)) {
                 this.launchInstalledApp(reqUrl);
                 return true;
               }

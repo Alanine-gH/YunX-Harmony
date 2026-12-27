@@ -12,6 +12,7 @@ import { platformRootDir } from '../main/ets/protocol/other/OtherDrivesApi';
 import { VideoResolveApi, getVideoPlatformName } from '../main/ets/protocol/video/VideoResolveApi';
 import { AppQuickLoginHelper } from '../main/ets/protocol/AppQuickLoginHelper';
 import { StorageService } from '../main/ets/data/StorageService';
+import { XunleiApi } from '../main/ets/protocol/xunlei/XunleiApi';
 import { BaiduApi } from '../main/ets/protocol/baidu/BaiduApi';
 import { InputTarget, ShareExpire, ShareExpireHelper, SharePlatform, VideoPlatform } from '../main/ets/model/ShareModels';
 
@@ -248,6 +249,18 @@ export default function localUnitTest(): void {
       expect(wrapped !== null).assertTrue();
       expect(wrapped!.shareId).assertEqual('uX-YcOyonI7ALNkEY-WtnQ');
       expect(wrapped!.pwd).assertEqual('c26c');
+    });
+
+    it('xunleiCredentialParsedInsteadOfWholeJson', 0, () => {
+      const raw = JSON.stringify({ access_token: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.sigNATURE_-1234567890abc', refresh_token: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.sigNATURE_-1234567890abc', device_id: 'dev123', captcha_token: 'cap456', user_id: 'u1' });
+      const c = XunleiApi.parseCredential(raw);
+      expect(c.accessToken).assertEqual('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.sigNATURE_-1234567890abc');
+      expect(c.deviceId).assertEqual('dev123');
+      expect(c.captchaToken).assertEqual('cap456');
+      expect(XunleiApi.parseCredential('"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.sigNATURE_-1234567890abc"').accessToken).assertEqual('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.sigNATURE_-1234567890abc');
+      expect(XunleiApi.parseCredential('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.sigNATURE_-1234567890abc').accessToken).assertEqual('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.sigNATURE_-1234567890abc');
+      expect(XunleiApi.parseCredential('{"foo":1}').accessToken).assertEqual('');
+      expect(XunleiApi.parseCredential('').accessToken).assertEqual('');
     });
   });
 }

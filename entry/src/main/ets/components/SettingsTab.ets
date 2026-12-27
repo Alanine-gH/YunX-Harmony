@@ -17,6 +17,24 @@ import {
   createDefaultSettings
 } from '../model/ShareModels';
 
+interface SettingsNavRowParam {
+  title: string;
+  desc: string;
+  trailing: string;
+  onTap: () => void;
+  topRadius: number;
+  bottomRadius: number;
+}
+
+interface SettingsSwitchRowParam {
+  title: string;
+  desc: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  topRadius: number;
+  bottomRadius: number;
+}
+
 type SettingsSheetKind = 'none' | 'threads' | 'download_adv' | 'theme' | 'network' | 'link_open' | 'diagnostic' | 'about';
 
 interface LinkOpenEntry {
@@ -241,79 +259,79 @@ export struct SettingsTab {
           // 1. 下载分组（对齐安卓 section_download）
           this.sectionHeader('下载')
           Column({ space: 2 }) {
-            this.navRow('下载引擎', '鸿蒙原生 Range 多线程分片直写引擎（HTTP/1.1 + 断点续传）', '内置引擎', () => {
+            this.navRow({ title: '下载引擎', desc: '鸿蒙原生 Range 多线程分片直写引擎（HTTP/1.1 + 断点续传）', trailing: '内置引擎', onTap: () => {
               this.activeSheet = 'download_adv';
-            }, 16, 4)
-            this.navRow('下载线程数（按平台独立）', `默认 ${this.settings.defaultThreads} 线程 · 迅雷固定 8 线程 · 支持 1~64 档`, `${this.settings.defaultThreads} 路 ›`, () => {
+            }, topRadius: 16, bottomRadius: 4 })
+            this.navRow({ title: '下载线程数（按平台独立）', desc: `默认 ${this.settings.defaultThreads} 线程 · 迅雷固定 8 线程 · 支持 1~64 档`, trailing: `${this.settings.defaultThreads} 路 ›`, onTap: () => {
               this.activeSheet = 'threads';
-            }, 4, 4)
-            this.switchRow('批量下载按文件夹归类', '整夹递归下载时按目录归档导出', this.settings.batchDownloadFolderEnabled, (v: boolean) => {
+            }, topRadius: 4, bottomRadius: 4 })
+            this.switchRow({ title: '批量下载按文件夹归类', desc: '整夹递归下载时按目录归档导出', checked: this.settings.batchDownloadFolderEnabled, onChange: (v: boolean) => {
               this.saveAndApply((d: AppSettings) => { d.batchDownloadFolderEnabled = v; });
-            }, 4, 4)
-            this.navRow('高级下载设置', `并发 ${this.settings.maxConcurrentTasks} 任务 · ${this.speedLimitLabel(this.settings.downloadSpeedLimitKbps)} · 百度 ${this.settings.baiduDownloadMode.toUpperCase()} · 重试 ${this.settings.downloadRetryCount} 次`, '配置 ›', () => {
+            }, topRadius: 4, bottomRadius: 4 })
+            this.navRow({ title: '高级下载设置', desc: `并发 ${this.settings.maxConcurrentTasks} 任务 · ${this.speedLimitLabel(this.settings.downloadSpeedLimitKbps)} · 百度 ${this.settings.baiduDownloadMode.toUpperCase()} · 重试 ${this.settings.downloadRetryCount} 次`, trailing: '配置 ›', onTap: () => {
               this.activeSheet = 'download_adv';
-            }, 4, 16)
+            }, topRadius: 4, bottomRadius: 16 })
           }
           .width('100%')
 
           // 2. 外观分组（对齐安卓 section_appearance）
           this.sectionHeader('外观与布局')
           Column({ space: 2 }) {
-            this.navRow('主题与外观', `${this.themeModeLabel()} · 强调色 ${this.settings.themeSeedHex}${this.settings.fileNameMultiLine ? ' · 多行文件名' : ''}`, '定制 ›', () => {
+            this.navRow({ title: '主题与外观', desc: `${this.themeModeLabel()} · 强调色 ${this.settings.themeSeedHex}${this.settings.fileNameMultiLine ? ' · 多行文件名' : ''}`, trailing: '定制 ›', onTap: () => {
               this.activeSheet = 'theme';
-            }, 16, 4)
-            this.navRow('界面语言', '对齐安卓版多语言偏好设置', `${this.languageLabel()} ›`, () => {
+            }, topRadius: 16, bottomRadius: 4 })
+            this.navRow({ title: '界面语言', desc: '对齐安卓版多语言偏好设置', trailing: `${this.languageLabel()} ›`, onTap: () => {
               const nextLang: AppLanguageMode = this.settings.appLanguage === 'system' ? 'zh-CN' : (this.settings.appLanguage === 'zh-CN' ? 'en-US' : 'system');
               this.saveAndApply((d: AppSettings) => { d.appLanguage = nextLang; });
               this.toast(`语言偏好已切换为：${nextLang}`);
-            }, 4, 16)
+            }, topRadius: 4, bottomRadius: 16 })
           }
           .width('100%')
 
           // 3. 鸿蒙原生特性分组（HarmonyOS API 26 Exclusive）
           this.sectionHeader('鸿蒙原生特性（API 26）')
           Column({ space: 2 }) {
-            this.switchRow('实况进度通知 & 后台保活', '下载时申请 DATA_TRANSFER 长时任务并推送进度通知', this.settings.harmonyLiveNotification, async (v: boolean) => {
+            this.switchRow({ title: '实况进度通知 & 后台保活', desc: '下载时申请 DATA_TRANSFER 长时任务并推送进度通知', checked: this.settings.harmonyLiveNotification, onChange: async (v: boolean) => {
               if (v) {
                 await HarmonyFeatureService.getInstance().ensureNotificationPermission();
               }
               await this.saveAndApply((d: AppSettings) => { d.harmonyLiveNotification = v; d.keepDownloadWhenLocked = v; });
-            }, 16, 4)
-            this.switchRow('HarmonyOS 跨端接续（流转）', '允许在鸿蒙手机 / 平板 / 2in1 之间无缝接续当前解析链接', this.settings.harmonyContinuationEnabled, (v: boolean) => {
+            }, topRadius: 16, bottomRadius: 4 })
+            this.switchRow({ title: 'HarmonyOS 跨端接续（流转）', desc: '允许在鸿蒙手机 / 平板 / 2in1 之间无缝接续当前解析链接', checked: this.settings.harmonyContinuationEnabled, onChange: (v: boolean) => {
               this.saveAndApply((d: AppSettings) => { d.harmonyContinuationEnabled = v; });
-            }, 4, 4)
-            this.switchRow('凭据生物识别安全锁', '导出账号备份前通过系统人脸 / 指纹验证身份', this.settings.biometricLockEnabled, (v: boolean) => {
+            }, topRadius: 4, bottomRadius: 4 })
+            this.switchRow({ title: '凭据生物识别安全锁', desc: '导出账号备份前通过系统人脸 / 指纹验证身份', checked: this.settings.biometricLockEnabled, onChange: (v: boolean) => {
               this.saveAndApply((d: AppSettings) => { d.biometricLockEnabled = v; });
-            }, 4, 4)
-            this.switchRow('系统触感反馈（Haptics）', '解析、登录、下载完成触发鸿蒙细腻振动反馈', this.settings.hapticsEnabled, (v: boolean) => {
+            }, topRadius: 4, bottomRadius: 4 })
+            this.switchRow({ title: '系统触感反馈（Haptics）', desc: '解析、登录、下载完成触发鸿蒙细腻振动反馈', checked: this.settings.hapticsEnabled, onChange: (v: boolean) => {
               this.saveAndApply((d: AppSettings) => { d.hapticsEnabled = v; });
               if (v) {
                 HarmonyFeatureService.getInstance().triggerHaptic('light');
               }
-            }, 4, 16)
+            }, topRadius: 4, bottomRadius: 16 })
           }
           .width('100%')
 
           // 4. 通用与网络分组（对齐安卓 section_general）
           this.sectionHeader('通用与网络')
           Column({ space: 2 }) {
-            this.switchRow('剪贴板链接自动检测', '切回应用时自动识别网盘分享与视频链接并提示解析', this.settings.clipboardAutoDetect, (v: boolean) => {
+            this.switchRow({ title: '剪贴板链接自动检测', desc: '切回应用时自动识别网盘分享与视频链接并提示解析', checked: this.settings.clipboardAutoDetect, onChange: (v: boolean) => {
               this.saveAndApply((d: AppSettings) => { d.clipboardAutoDetect = v; });
-            }, 16, 4)
-            this.switchRow('云盘文件缩略图显示', '个人云盘与视频作品列表展示封面与预览图', this.settings.cloudThumbnails, (v: boolean) => {
+            }, topRadius: 16, bottomRadius: 4 })
+            this.switchRow({ title: '云盘文件缩略图显示', desc: '个人云盘与视频作品列表展示封面与预览图', checked: this.settings.cloudThumbnails, onChange: (v: boolean) => {
               this.saveAndApply((d: AppSettings) => { d.cloudThumbnails = v; });
-            }, 4, 4)
-            this.navRow('网络与更新设置', `GitHub 镜像: ${this.settings.githubMirror.length > 0 ? this.settings.githubMirror : '直连'} · 代理: ${this.settings.proxyMode}`, '配置 ›', () => {
+            }, topRadius: 4, bottomRadius: 4 })
+            this.navRow({ title: '网络与更新设置', desc: `GitHub 镜像: ${this.settings.githubMirror.length > 0 ? this.settings.githubMirror : '直连'} · 代理: ${this.settings.proxyMode}`, trailing: '配置 ›', onTap: () => {
               this.activeSheet = 'network';
-            }, 4, 4)
-            this.navRow('检查更新', this.latestReleaseInfo.length > 0 ? this.latestReleaseInfo : '查询 GitHub Releases 最新版本', this.checkingUpdate ? '检查中…' : '检查 ›', () => {
+            }, topRadius: 4, bottomRadius: 4 })
+            this.navRow({ title: '检查更新', desc: this.latestReleaseInfo.length > 0 ? this.latestReleaseInfo : '查询 GitHub Releases 最新版本', trailing: this.checkingUpdate ? '检查中…' : '检查 ›', onTap: () => {
               if (!this.checkingUpdate) {
                 this.checkGitHubUpdate();
               }
-            }, 4, 4)
-            this.navRow('诊断与开发调试', `诊断模式: ${this.settings.diagnosticMode ? '开' : '关'} · 下载调试: ${this.settings.downloadDebug ? '开' : '关'} · 全量 SHA-256: ${this.settings.fullFileSha256 ? '开' : '关'}`, '进入 ›', () => {
+            }, topRadius: 4, bottomRadius: 4 })
+            this.navRow({ title: '诊断与开发调试', desc: `诊断模式: ${this.settings.diagnosticMode ? '开' : '关'} · 下载调试: ${this.settings.downloadDebug ? '开' : '关'} · 全量 SHA-256: ${this.settings.fullFileSha256 ? '开' : '关'}`, trailing: '进入 ›', onTap: () => {
               this.activeSheet = 'diagnostic';
-            }, 4, 16)
+            }, topRadius: 4, bottomRadius: 16 })
           }
           .width('100%')
 
@@ -374,26 +392,26 @@ export struct SettingsTab {
           // 6. 链接唤起（对齐安卓 section_link_open）
           this.sectionHeader('链接唤起')
           Column({ space: 2 }) {
-            this.navRow('深链与外部链接接管', '按平台逐个开关 yunx:// 与各网盘/视频链接自动唤起', '管理 ›', () => {
+            this.navRow({ title: '深链与外部链接接管', desc: '按平台逐个开关 yunx:// 与各网盘/视频链接自动唤起', trailing: '管理 ›', onTap: () => {
               this.activeSheet = 'link_open';
-            }, 16, 16)
+            }, topRadius: 16, bottomRadius: 16 })
           }
           .width('100%')
 
           // 7. 关于（对齐安卓 section_about）
           this.sectionHeader('关于云析')
           Column({ space: 2 }) {
-            this.navRow('关于云析鸿蒙版（YunX-Harmony）', 'API 26 原生 ArkTS · 开源协议 AGPL-3.0 · 含上游致谢', 'v1.3.5 ›', () => {
+            this.navRow({ title: '关于云析鸿蒙版（YunX-Harmony）', desc: 'API 26 原生 ArkTS · 开源协议 AGPL-3.0 · 含上游致谢', trailing: 'v1.3.5 ›', onTap: () => {
               this.activeSheet = 'about';
-            }, 16, 4)
-            this.navRow('QQ 交流群', '635207650（点击复制群号）', '复制 ›', async () => {
+            }, topRadius: 16, bottomRadius: 4 })
+            this.navRow({ title: 'QQ 交流群', desc: '635207650（点击复制群号）', trailing: '复制 ›', onTap: async () => {
               await ClipboardHelper.copyText('635207650');
               this.toast('已复制 QQ 交流群号：635207650');
-            }, 4, 4)
-            this.navRow('GitHub 开源仓库', 'github.com/Alanine-gH/YunX-Harmony（点击复制链接）', '复制 ›', async () => {
+            }, topRadius: 4, bottomRadius: 4 })
+            this.navRow({ title: 'GitHub 开源仓库', desc: 'github.com/Alanine-gH/YunX-Harmony（点击复制链接）', trailing: '复制 ›', onTap: async () => {
               await ClipboardHelper.copyText('https://github.com/Alanine-gH/YunX-Harmony');
               this.toast('已复制开源仓库链接');
-            }, 4, 16)
+            }, topRadius: 4, bottomRadius: 16 })
           }
           .width('100%')
           .margin({ bottom: 24 })
@@ -423,39 +441,39 @@ export struct SettingsTab {
   }
 
   @Builder
-  navRow(title: string, desc: string, trailing: string, onTap: () => void, topRadius: number, bottomRadius: number) {
+  navRow($: SettingsNavRowParam) {
     Row({ space: 10 }) {
       Column({ space: 2 }) {
-        Text(title).fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-        Text(desc).fontSize(11).fontColor($r('app.color.text_tertiary')).maxLines(2)
+        Text($.title).fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        Text($.desc).fontSize(11).fontColor($r('app.color.text_tertiary')).maxLines(2)
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      Text(trailing).fontSize(12).fontColor($r('app.color.text_secondary'))
+      Text($.trailing).fontSize(12).fontColor($r('app.color.text_secondary'))
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-    .borderRadius({ topLeft: topRadius, topRight: topRadius, bottomLeft: bottomRadius, bottomRight: bottomRadius })
+    .borderRadius({ topLeft: $.topRadius, topRight: $.topRadius, bottomLeft: $.bottomRadius, bottomRight: $.bottomRadius })
     .backgroundColor($r('app.color.card_bg'))
-    .onClick(onTap)
+    .onClick(() => { $.onTap(); })
   }
 
   @Builder
-  switchRow(title: string, desc: string, checked: boolean, onChange: (v: boolean) => void, topRadius: number, bottomRadius: number) {
+  switchRow($: SettingsSwitchRowParam) {
     Row({ space: 10 }) {
       Column({ space: 2 }) {
-        Text(title).fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-        Text(desc).fontSize(11).fontColor($r('app.color.text_tertiary')).maxLines(2)
+        Text($.title).fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        Text($.desc).fontSize(11).fontColor($r('app.color.text_tertiary')).maxLines(2)
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      Toggle({ type: ToggleType.Switch, isOn: checked })
+      Toggle({ type: ToggleType.Switch, isOn: $.checked })
         .selectedColor(this.accentHex)
-        .onChange(onChange)
+        .onChange((v: boolean) => { $.onChange(v); })
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-    .borderRadius({ topLeft: topRadius, topRight: topRadius, bottomLeft: bottomRadius, bottomRight: bottomRadius })
+    .borderRadius({ topLeft: $.topRadius, topRight: $.topRadius, bottomLeft: $.bottomRadius, bottomRight: $.bottomRadius })
     .backgroundColor($r('app.color.card_bg'))
   }
 
@@ -631,21 +649,21 @@ export struct SettingsTab {
     }.width('100%')
 
     Column({ space: 2 }) {
-      this.switchRow('通知栏显示实时网速', '进度通知中展示即时速率', this.settings.notificationShowSpeed, (v: boolean) => {
+      this.switchRow({ title: '通知栏显示实时网速', desc: '进度通知中展示即时速率', checked: this.settings.notificationShowSpeed, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.notificationShowSpeed = v; });
-      }, 12, 4)
-      this.switchRow('夸克免转存直接下载', '优先尝试不转存个人盘直接取链', this.settings.quarkNoSaveDownload, (v: boolean) => {
+      }, topRadius: 12, bottomRadius: 4 })
+      this.switchRow({ title: '夸克免转存直接下载', desc: '优先尝试不转存个人盘直接取链', checked: this.settings.quarkNoSaveDownload, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.quarkNoSaveDownload = v; });
-      }, 4, 4)
-      this.switchRow('阿里云盘优先使用资源库', '个人盘浏览与转存默认进入资源库（支持一键切备份盘）', this.settings.alipanPreferResourceDrive, (v: boolean) => {
+      }, topRadius: 4, bottomRadius: 4 })
+      this.switchRow({ title: '阿里云盘优先使用资源库', desc: '个人盘浏览与转存默认进入资源库（支持一键切备份盘）', checked: this.settings.alipanPreferResourceDrive, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.alipanPreferResourceDrive = v; });
-      }, 4, 4)
-      this.switchRow('多账号轮询下载', '同平台登录多账号时协同分担取链频次', this.settings.multiAccountDownload, (v: boolean) => {
+      }, topRadius: 4, bottomRadius: 4 })
+      this.switchRow({ title: '多账号轮询下载', desc: '同平台登录多账号时协同分担取链频次', checked: this.settings.multiAccountDownload, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.multiAccountDownload = v; });
-      }, 4, 4)
-      this.switchRow('视频/图集详细命名', '文件名附加作者与作品 ID 避免同名覆盖', this.settings.mediaNamingDetailed, (v: boolean) => {
+      }, topRadius: 4, bottomRadius: 4 })
+      this.switchRow({ title: '视频/图集详细命名', desc: '文件名附加作者与作品 ID 避免同名覆盖', checked: this.settings.mediaNamingDetailed, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.mediaNamingDetailed = v; });
-      }, 4, 12)
+      }, topRadius: 4, bottomRadius: 12 })
     }.width('100%')
   }
 
@@ -671,18 +689,18 @@ export struct SettingsTab {
     }.width('100%')
 
     Column({ space: 2 }) {
-      this.switchRow('减少动画效果', '关闭非必要过渡动画与触感，提升省电与响应', this.settings.reduceMotion, (v: boolean) => {
+      this.switchRow({ title: '减少动画效果', desc: '关闭非必要过渡动画与触感，提升省电与响应', checked: this.settings.reduceMotion, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.reduceMotion = v; });
-      }, 12, 4)
-      this.switchRow('文件名多行完整显示', '长文件名不再单行截断省略', this.settings.fileNameMultiLine, (v: boolean) => {
+      }, topRadius: 12, bottomRadius: 4 })
+      this.switchRow({ title: '文件名多行完整显示', desc: '长文件名不再单行截断省略', checked: this.settings.fileNameMultiLine, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.fileNameMultiLine = v; });
-      }, 4, 4)
-      this.switchRow('隐藏未登录网盘卡片', '账号页仅展示已登录的网盘', this.settings.hideUnloggedDrives, (v: boolean) => {
+      }, topRadius: 4, bottomRadius: 4 })
+      this.switchRow({ title: '隐藏未登录网盘卡片', desc: '账号页仅展示已登录的网盘', checked: this.settings.hideUnloggedDrives, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.hideUnloggedDrives = v; });
-      }, 4, 4)
-      this.switchRow('图集连续滑动浏览', '视频与图集详情支持顺畅滚动查看', this.settings.videoImageInfiniteScroll, (v: boolean) => {
+      }, topRadius: 4, bottomRadius: 4 })
+      this.switchRow({ title: '图集连续滑动浏览', desc: '视频与图集详情支持顺畅滚动查看', checked: this.settings.videoImageInfiniteScroll, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.videoImageInfiniteScroll = v; });
-      }, 4, 12)
+      }, topRadius: 4, bottomRadius: 12 })
     }.width('100%')
   }
 
@@ -739,12 +757,12 @@ export struct SettingsTab {
     }
 
     Column({ space: 2 }) {
-      this.switchRow('接收预发布测试版更新', '检查更新时包含 GitHub Pre-release 版本', this.settings.acceptPrereleaseUpdate, (v: boolean) => {
+      this.switchRow({ title: '接收预发布测试版更新', desc: '检查更新时包含 GitHub Pre-release 版本', checked: this.settings.acceptPrereleaseUpdate, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.acceptPrereleaseUpdate = v; });
-      }, 12, 4)
-      this.switchRow('忽略 SSL 证书校验', '仅限自建抓包/代理调试场景，日常请保持关闭', this.settings.ignoreSslCert, (v: boolean) => {
+      }, topRadius: 12, bottomRadius: 4 })
+      this.switchRow({ title: '忽略 SSL 证书校验', desc: '仅限自建抓包/代理调试场景，日常请保持关闭', checked: this.settings.ignoreSslCert, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.ignoreSslCert = v; });
-      }, 4, 12)
+      }, topRadius: 4, bottomRadius: 12 })
     }.width('100%')
   }
 
@@ -754,16 +772,9 @@ export struct SettingsTab {
       .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
     Column({ space: 2 }) {
       ForEach(LINK_OPEN_ENTRIES, (entry: LinkOpenEntry, idx: number) => {
-        this.switchRow(
-          entry.label,
-          `平台键: ${entry.key}`,
-          this.settings.linkOpenMap[entry.key] !== false,
-          (v: boolean) => {
+        this.switchRow({ title: entry.label, desc: `平台键: ${entry.key}`, checked: this.settings.linkOpenMap[entry.key] !== false, onChange: (v: boolean) => {
             this.saveAndApply((d: AppSettings) => { d.linkOpenMap[entry.key] = v; });
-          },
-          idx === 0 ? 12 : 4,
-          idx === LINK_OPEN_ENTRIES.length - 1 ? 12 : 4
-        )
+          }, topRadius: idx === 0 ? 12 : 4, bottomRadius: idx === LINK_OPEN_ENTRIES.length - 1 ? 12 : 4 })
       }, (entry: LinkOpenEntry) => entry.key)
     }.width('100%')
   }
@@ -771,15 +782,15 @@ export struct SettingsTab {
   @Builder
   buildDiagnosticSheetBody() {
     Column({ space: 2 }) {
-      this.switchRow('诊断模式', '记录协议解析与账号请求状态便于问题排查（不含明文 Token）', this.settings.diagnosticMode, (v: boolean) => {
+      this.switchRow({ title: '诊断模式', desc: '记录协议解析与账号请求状态便于问题排查（不含明文 Token）', checked: this.settings.diagnosticMode, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.diagnosticMode = v; });
-      }, 12, 4)
-      this.switchRow('下载调试日志', '记录每个分片下载关键节点与错误详情', this.settings.downloadDebug, (v: boolean) => {
+      }, topRadius: 12, bottomRadius: 4 })
+      this.switchRow({ title: '下载调试日志', desc: '记录每个分片下载关键节点与错误详情', checked: this.settings.downloadDebug, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.downloadDebug = v; });
-      }, 4, 4)
-      this.switchRow('下载完成全量 SHA-256 校验', '大文件下载完毕后计算完整摘要并写入日志', this.settings.fullFileSha256, (v: boolean) => {
+      }, topRadius: 4, bottomRadius: 4 })
+      this.switchRow({ title: '下载完成全量 SHA-256 校验', desc: '大文件下载完毕后计算完整摘要并写入日志', checked: this.settings.fullFileSha256, onChange: (v: boolean) => {
         this.saveAndApply((d: AppSettings) => { d.fullFileSha256 = v; });
-      }, 4, 12)
+      }, topRadius: 4, bottomRadius: 12 })
     }.width('100%')
 
     Row({ space: 10 }) {

@@ -7,16 +7,93 @@ export interface XunleiShareInit {
   files: ShareFile[];
 }
 
+export interface XunleiCredential {
+  accessToken: string;
+  deviceId: string;
+  captchaToken: string;
+  userId: string;
+}
+
 export class XunleiApi {
+  /** 网页版公开 client 标识（pan.xunlei.com 前端 bundle 内置，非机密） */
+  static readonly WEB_CLIENT_VERSION = '8.31.0.9726';
+  private static readonly TOKEN_RE = /^[A-Za-z0-9._~+/=-]{16,16384}$/;
+
+  /**
+   * 凭据兼容三种形态：localStorage 的 credentials_ JSON、带引号的 JSON 字符串、裸 access_token。
+   * 整段 JSON 直接当 Bearer 发会被判「token 无效」，必须先取出 access_token / device_id / captcha_token。
+   */
+  static parseCredential(raw: string): XunleiCredential {
+    const empty: XunleiCredential = { accessToken: '', deviceId: '', captchaToken: '', userId: '' };
+    let text = raw.trim().replace(/^Bearer\s+/i, '');
+    if (text.length === 0) {
+      return empty;
+    }
+    if (text.startsWith('"')) {
+      try {
+        const inner = JSON.parse(text) as Object;
+        if (typeof inner === 'string') {
+          text = inner.trim();
+        }
+      } catch {
+        // 保留原文
+      }
+    }
+    if (!text.startsWith('{')) {
+      return XunleiApi.TOKEN_RE.test(text) ? { accessToken: text, deviceId: '', captchaToken: '', userId: '' } : empty;
+    }
+    try {
+      let obj = JSON.parse(text) as Record<string, Object>;
+      for (let i = 0; i < 2; i++) {
+        if (obj['access_token'] !== undefined || obj['accessToken'] !== undefined || obj['refresh_token'] !== undefined) {
+          break;
+        }
+        const nested = (obj['credentials'] ?? obj['token'] ?? obj['data']) as Record<string, Object> | undefined;
+        if (!nested || typeof nested !== 'object') {
+          break;
+        }
+        obj = nested;
+      }
+      const pick = (keys: string[]): string => {
+        for (let i = 0; i < keys.length; i++) {
+          const v = obj[keys[i]];
+          const s = v === undefined || v === null ? '' : String(v).trim();
+          if (s.length > 0 && s !== 'null' && s !== 'undefined') {
+            return s;
+          }
+        }
+        return '';
+      };
+      const access = pick(['access_token', 'accessToken']);
+      return {
+        accessToken: XunleiApi.TOKEN_RE.test(access) ? access : '',
+        deviceId: pick(['device_id', 'deviceId']),
+        captchaToken: pick(['captcha_token', 'captchaToken']),
+        userId: pick(['user_id', 'userId', 'sub'])
+      };
+    } catch {
+      return empty;
+    }
+  }
+
   static readonly PAN_BASE = 'https://api-pan.xunlei.com';
 
   private headers(accessToken: string = ''): Map<string, string> {
+    const cred = XunleiApi.parseCredential(accessToken);
     const hdr = new Map<string, string>();
     hdr.set('User-Agent', HttpClient.DEFAULT_UA);
+    hdr.set('Content-Type', 'application/json');
+    hdr.set('X-Client-Version', XunleiApi.WEB_CLIENT_VERSION);
     hdr.set('Origin', 'https://pan.xunlei.com');
     hdr.set('Referer', 'https://pan.xunlei.com/');
-    if (accessToken.trim().length > 0) {
-      hdr.set('Authorization', `Bearer ${accessToken.trim().replace(/^Bearer\s+/i, '')}`);
+    if (cred.deviceId.length > 0) {
+      hdr.set('X-Device-Id', cred.deviceId);
+    }
+    if (cred.captchaToken.length > 0) {
+      hdr.set('X-Captcha-Token', cred.captchaToken);
+    }
+    if (cred.accessToken.length > 0) {
+      hdr.set('Authorization', `Bearer ${cred.accessToken}`);
     }
     return hdr;
   }
@@ -24,7 +101,13 @@ export class XunleiApi {
   async fetchNickname(accessToken: string): Promise<string> {
     const resp = await HttpClient.get(`${XunleiApi.PAN_BASE}/drive/v1/about`, this.headers(accessToken));
     if (resp.statusCode >= 400) {
-      throw new Error('迅雷网盘 Token 无效或已过期');
+      const json = resp.jsonObject();
+      const hint = String(json['error_description'] ?? json['message'] ?? '');
+      const cred = XunleiApi.parseCredential(accessToken);
+      if (cred.accessToken.length === 0) {
+        throw new Error('未从迅雷登录态中读取到 access_token，请重新登录后点「捕获凭据」');
+      }
+      throw new Error(hint.length > 0 ? `迅雷网盘 Token 无效或已过期（${hint}）` : '迅雷网盘 Token 无效或已过期');
     }
     return '迅雷网盘用户';
   }
