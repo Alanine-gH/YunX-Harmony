@@ -1,0 +1,17 @@
+# HarmonyOS / DevEco Studio / Hvigor
+node_modules/
+oh_modules/
+*/oh_modules/
+.hvigor/
+.preview/
+.idea/
+.test/
+*/.test/
+build/
+*/build/
+local.properties
+hvigorfile.js
+oh-package-lock.json5
+*.log
+.DS_Store
+Thumbs.db
