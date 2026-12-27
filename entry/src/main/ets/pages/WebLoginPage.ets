@@ -1,13 +1,15 @@
 import { promptAction, router } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { common } from '@kit.AbilityKit';
-import { APP_STORAGE_TOP_AVOID_VP } from '../common/BreakpointSystem';
+import { APP_STORAGE_BOTTOM_AVOID_VP, APP_STORAGE_TOP_AVOID_VP } from '../common/BreakpointSystem';
 import { ClipboardHelper } from '../common/ClipboardHelper';
 import { HarmonyFeatureService } from '../common/HarmonyFeatureService';
 import { HttpClient } from '../common/HttpClient';
 import { AppQuickLoginHelper, InstalledAppStatus } from '../protocol/AppQuickLoginHelper';
 import { CloudServiceRegistry } from '../protocol/CloudServiceRegistry';
 import { SharePlatform, getPlatformMeta } from '../model/ShareModels';
+
+const MOBILE_WEB_UA = 'Mozilla/5.0 (Linux; Android 14; HarmonyOS; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
 interface LoginParams {
   platform?: SharePlatform;
@@ -17,8 +19,10 @@ interface LoginParams {
 @Component
 struct WebLoginPage {
   @StorageProp(APP_STORAGE_TOP_AVOID_VP) topAvoidVp: number = 0;
+  @StorageProp(APP_STORAGE_BOTTOM_AVOID_VP) bottomAvoidVp: number = 0;
   @State platform: SharePlatform = SharePlatform.ALIPAN;
   @State mode: number = 0; // 0 = ArkWeb, 1 = Manual Paste, 2 = Password Login (123Pan)
+  @State mobileMode: boolean = true; // Default: Mobile Browser UA + Viewport
   @State manualInput: string = '';
   @State accountInput: string = '';
   @State passwordInput: string = '';
@@ -53,6 +57,48 @@ struct WebLoginPage {
     }
   }
 
+  private currentLoginUrl(): string {
+    if (!this.mobileMode) {
+      if (this.platform === SharePlatform.BAIDU) {
+        return 'https://pan.baidu.com/disk/main';
+      }
+      if (this.platform === SharePlatform.C139) {
+        return 'https://yun.139.com/w/#/';
+      }
+      if (this.platform === SharePlatform.PAN115) {
+        return 'https://115.com/';
+      }
+      if (this.platform === SharePlatform.ALIPAN) {
+        return 'https://www.alipan.com/drive/file/all';
+      }
+    }
+    return getPlatformMeta(this.platform).loginUrl;
+  }
+
+  private toggleUaMode(): void {
+    this.mobileMode = !this.mobileMode;
+    const targetUa = this.mobileMode ? MOBILE_WEB_UA : HttpClient.DEFAULT_UA;
+    try {
+      this.webController.setCustomUserAgent(targetUa);
+      this.webController.loadUrl(this.currentLoginUrl());
+      this.toast(this.mobileMode ? '已切换为手机端网页' : '已切换为电脑端网页');
+    } catch {
+      // ignore
+    }
+  }
+
+  private ensureMobileViewport(): void {
+    if (!this.mobileMode) {
+      return;
+    }
+    const js = "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';m.content='width=device-width,initial-scale=1.0,maximum-scale=2.0';document.head&&document.head.appendChild(m);}})();";
+    try {
+      this.webController.runJavaScript(js).catch(() => {});
+    } catch {
+      // ignore
+    }
+  }
+
   private async launchInstalledApp(customUri?: string): Promise<void> {
     const ctx = getContext(this) as common.UIAbilityContext;
     const uri = customUri && customUri.length > 0
@@ -73,7 +119,6 @@ struct WebLoginPage {
   }
 
   private async tryCaptureOnAppReturn(): Promise<void> {
-    // 1. Try ArkWeb session first (if user returned from OAuth deep link inside WebView)
     if (this.mode === 0) {
       const webCred = await this.readCurrentWebCredential();
       if (webCred.length > 0) {
@@ -81,14 +126,39 @@ struct WebLoginPage {
         return;
       }
     }
-    // 2. Check clipboard if user copied Cookie / Token from App
     const clip = await ClipboardHelper.readText();
     if (clip.trim().length > 0 && AppQuickLoginHelper.looksLikeCredential(this.platform, clip)) {
       this.manualInput = clip.trim();
       await this.verifyAndSaveCredential(clip.trim(), '已从切回凭据自动完成登录');
       return;
     }
-    this.statusTip = '已从官方客户端返回：若已完成网页授权请点「捕获凭据」，或点击下方「安全粘贴」一键导入凭据';
+    this.statusTip = '已从官方客户端返回：若已完成网页授权请点「捕获凭据」，或点击「粘贴凭据」一键导入';
+  }
+
+  private mergeCookies(urls: string[]): string {
+    const kvMap = new Map<string, string>();
+    for (let u = 0; u < urls.length; u++) {
+      try {
+        const raw = webview.WebCookieManager.fetchCookieSync(urls[u]);
+        if (raw && raw.trim().length > 0) {
+          const segs = raw.split(';');
+          for (let i = 0; i < segs.length; i++) {
+            const part = segs[i].trim();
+            const eq = part.indexOf('=');
+            if (eq > 0) {
+              kvMap.set(part.slice(0, eq).trim(), part.slice(eq + 1).trim());
+            }
+          }
+        }
+      } catch {
+        // ignore domain fetch error
+      }
+    }
+    const out: string[] = [];
+    kvMap.forEach((v: string, k: string) => {
+      out.push(`${k}=${v}`);
+    });
+    return out.join('; ');
   }
 
   private async readCurrentWebCredential(): Promise<string> {
@@ -114,8 +184,17 @@ struct WebLoginPage {
         const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('appToken') || window.localStorage.getItem('token') || ''");
         return this.unwrapJsString(rawJs);
       }
+      if (this.platform === SharePlatform.BAIDU) {
+        return this.mergeCookies(['https://pan.baidu.com', 'https://baidu.com']);
+      }
+      if (this.platform === SharePlatform.C139) {
+        return this.mergeCookies(['https://yun.139.com', 'https://mail.10086.cn']);
+      }
+      if (this.platform === SharePlatform.PAN115) {
+        return this.mergeCookies(['https://115.com', 'https://m.115.com']);
+      }
       const meta = getPlatformMeta(this.platform);
-      return webview.WebCookieManager.fetchCookieSync(meta.loginUrl);
+      return this.mergeCookies([meta.loginUrl]);
     } catch {
       return '';
     }
@@ -194,10 +273,10 @@ struct WebLoginPage {
   build() {
     Column() {
       // Header
-      Row({ space: 10 }) {
+      Row({ space: 8 }) {
         Button('←')
-          .width(38)
-          .height(38)
+          .width(36)
+          .height(36)
           .fontSize(16)
           .backgroundColor($r('app.color.card_bg'))
           .fontColor($r('app.color.text_primary'))
@@ -205,10 +284,12 @@ struct WebLoginPage {
           .onClick(() => { router.back(); })
 
         Text(`登录 ${getPlatformMeta(this.platform).name}`)
-          .fontSize(17)
+          .fontSize(16)
           .fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         Button('网页')
           .height(32)
@@ -226,7 +307,7 @@ struct WebLoginPage {
             .onClick(() => { this.mode = 2; this.errorMsg = ''; })
         }
 
-        Button('粘贴凭据')
+        Button('凭据')
           .height(32)
           .fontSize(12)
           .backgroundColor(this.mode === 1 ? $r('app.color.brand_primary') : $r('app.color.card_bg'))
@@ -237,7 +318,7 @@ struct WebLoginPage {
       .padding({ left: 16, right: 16, top: Math.max(12, this.topAvoidVp), bottom: 10 })
       .backgroundColor($r('app.color.page_bg'))
 
-      // Installed App Quick Login Banner (HarmonyOS canOpenLink Detection!)
+      // Installed App Quick Login Banner
       if (this.appStatus !== null && this.appStatus.installed) {
         Row({ space: 10 }) {
           Column({ space: 2 }) {
@@ -253,7 +334,7 @@ struct WebLoginPage {
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
 
-          Button('跳转便携登录')
+          Button('跳转快登')
             .height(34)
             .fontSize(12)
             .backgroundColor($r('app.color.brand_primary'))
@@ -285,11 +366,14 @@ struct WebLoginPage {
       }
 
       if (this.mode === 0) {
-        Stack({ alignContent: Alignment.Bottom }) {
-          Web({ src: getPlatformMeta(this.platform).loginUrl, controller: this.webController })
+        Column() {
+          Web({ src: this.currentLoginUrl(), controller: this.webController })
             .javaScriptAccess(true)
             .domStorageAccess(true)
-            .userAgent(HttpClient.DEFAULT_UA)
+            .metaViewport(true)
+            .overviewModeAccess(false)
+            .zoomAccess(true)
+            .userAgent(MOBILE_WEB_UA)
             .onLoadIntercept((event) => {
               const reqUrl = event.data.getRequestUrl();
               if (AppQuickLoginHelper.isExternalAppAuthScheme(reqUrl)) {
@@ -299,16 +383,30 @@ struct WebLoginPage {
               return false;
             })
             .onPageBegin(() => { this.webLoading = true; })
-            .onPageEnd(() => { this.webLoading = false; })
+            .onPageEnd(() => {
+              this.webLoading = false;
+              this.ensureMobileViewport();
+            })
+            .layoutWeight(1)
             .width('100%')
-            .height('100%')
 
-          Row({ space: 10 }) {
-            Text(this.webLoading ? '网页加载中…' : '支持网页内一键拉起本机 App 授权，完成后点右侧捕获')
+          Row({ space: 8 }) {
+            Button(this.mobileMode ? '手机版' : '电脑版')
+              .height(36)
+              .fontSize(12)
+              .backgroundColor($r('app.color.card_bg_elevated'))
+              .fontColor($r('app.color.text_primary'))
+              .borderRadius(10)
+              .onClick(() => { this.toggleUaMode(); })
+
+            Text(this.webLoading ? '加载中…' : '登录完成后点右侧捕获')
               .fontSize(12)
               .fontColor($r('app.color.text_secondary'))
               .layoutWeight(1)
-            Button(this.verifying ? '校验中…' : '我已登录 · 捕获凭据')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+            Button(this.verifying ? '校验中…' : '我已登录 · 捕获')
               .height(38)
               .fontSize(13)
               .backgroundColor($r('app.color.brand_primary'))
@@ -318,8 +416,9 @@ struct WebLoginPage {
               .onClick(() => { this.captureWebSession(); })
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 10, bottom: 14 })
+          .padding({ left: 14, right: 14, top: 10, bottom: Math.max(14, this.bottomAvoidVp) })
           .backgroundColor($r('app.color.card_bg'))
+          .border({ width: { top: 0.5 }, color: $r('app.color.divider') })
         }
         .layoutWeight(1)
         .width('100%')
@@ -370,7 +469,6 @@ struct WebLoginPage {
             .onChange((v: string) => { this.manualInput = v; this.errorMsg = ''; })
 
           Row({ space: 10 }) {
-            // HarmonyOS Security Control PasteButton (zero permission prompt!)
             PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
               .height(42)
               .onClick(async (_event: ClickEvent, result: PasteButtonOnClickResult) => {
