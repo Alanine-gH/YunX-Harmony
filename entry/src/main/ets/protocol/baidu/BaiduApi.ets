@@ -1,5 +1,11 @@
 import { HttpClient } from '../../common/HttpClient';
-import { DownloadLink, QuotaInfo, ShareFile } from '../../model/ShareModels';
+import { DownloadLink, QuotaInfo, ShareExpire, ShareExpireHelper, ShareFile, ShareInfo } from '../../model/ShareModels';
+
+export interface BaiduShareListResult {
+  shareId: string;
+  uk: string;
+  files: ShareFile[];
+}
 
 export class BaiduApi {
   static readonly UA_WEB = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -9,6 +15,7 @@ export class BaiduApi {
     const hdr = new Map<string, string>();
     hdr.set('User-Agent', ua);
     hdr.set('Referer', referer);
+    hdr.set('Origin', 'https://pan.baidu.com');
     if (cookie.trim().length > 0) {
       hdr.set('Cookie', cookie.trim());
     }
@@ -24,6 +31,13 @@ export class BaiduApi {
       throw new Error('百度网盘 Cookie 无效或缺少 BDUSS / STOKEN');
     }
     return username;
+  }
+
+  async getBdstoken(cookie: string): Promise<string> {
+    const url = 'https://pan.baidu.com/api/gettemplatevariable?fields=%5B%22bdstoken%22%5D';
+    const resp = await HttpClient.get(url, this.headers(cookie));
+    const res = resp.jsonObject()['result'] as Record<string, Object> | undefined;
+    return res ? String(res['bdstoken'] ?? '') : '';
   }
 
   async getQuota(cookie: string): Promise<QuotaInfo | null> {
@@ -52,8 +66,8 @@ export class BaiduApi {
     return String(json['randsk'] ?? '');
   }
 
-  async listShareFiles(surl: string, sekey: string, dir: string = '', cookie: string = ''): Promise<ShareFile[]> {
-    const isRoot = dir.trim().length === 0 ? '1' : '0';
+  async listShareWithMeta(surl: string, sekey: string, dir: string = '', cookie: string = ''): Promise<BaiduShareListResult> {
+    const isRoot = dir.trim().length === 0 || dir === '/' ? '1' : '0';
     const dirParam = dir.trim().length > 0 ? `&dir=${encodeURIComponent(dir)}` : '';
     const sekeyParam = sekey.length > 0 ? `&sekey=${encodeURIComponent(sekey)}` : '';
     const url = `https://pan.baidu.com/rest/2.0/xpan/share?method=list&shorturl=${encodeURIComponent(surl)}&root=${isRoot}${dirParam}${sekeyParam}&page=1&num=100`;
@@ -62,6 +76,8 @@ export class BaiduApi {
     if (Number(json['errno'] ?? -1) !== 0) {
       throw new Error(`获取百度网盘分享列表失败 (errno=${json['errno']})`);
     }
+    const shareId = String(json['share_id'] ?? '');
+    const uk = String(json['uk'] ?? '');
     const list = (json['list'] as Record<string, Object>[]) ?? [];
     const out: ShareFile[] = [];
     for (let i = 0; i < list.length; i++) {
@@ -80,7 +96,28 @@ export class BaiduApi {
         fsid
       ));
     }
-    return out;
+    return { shareId: shareId, uk: uk, files: out };
+  }
+
+  async saveShareFiles(shareId: string, uk: string, sekey: string, files: ShareFile[], toDir: string, cookie: string): Promise<void> {
+    const bdstoken = await this.getBdstoken(cookie);
+    if (bdstoken.length === 0) {
+      throw new Error('百度网盘登录态失效，未获取到 bdstoken');
+    }
+    const fsIds: string[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const id = files[i].sourceFid.length > 0 ? files[i].sourceFid : files[i].fid;
+      fsIds.push(id);
+    }
+    const targetPath = toDir.trim().length > 0 ? toDir : '/';
+    const url = `https://pan.baidu.com/share/transfer?shareid=${encodeURIComponent(shareId)}&from=${encodeURIComponent(uk)}&bdstoken=${encodeURIComponent(bdstoken)}&channel=chunlei&web=1&app_id=250528&clienttype=0`;
+    const body = `fsidlist=${encodeURIComponent(JSON.stringify(fsIds))}&path=${encodeURIComponent(targetPath)}`;
+    const effectiveCookie = sekey.length > 0 ? `${cookie.trim()}; BDCLND=${encodeURIComponent(sekey)}` : cookie;
+    const resp = await HttpClient.postForm(url, body, this.headers(effectiveCookie, 'https://pan.baidu.com/s/'));
+    const errno = Number(resp.jsonObject()['errno'] ?? -1);
+    if (errno !== 0) {
+      throw new Error(`转存到百度网盘失败 (errno=${errno})`);
+    }
   }
 
   async listPersonalFiles(dir: string, cookie: string): Promise<ShareFile[]> {
@@ -92,24 +129,79 @@ export class BaiduApi {
       throw new Error(`加载百度网盘目录失败 (errno=${json['errno']})`);
     }
     const list = (json['list'] as Record<string, Object>[]) ?? [];
-    const out: ShareFile[] = [];
-    for (let i = 0; i < list.length; i++) {
-      const item = list[i];
-      const isdir = Number(item['isdir'] ?? 0) === 1;
-      const path = String(item['path'] ?? '');
-      const fsid = String(item['fs_id'] ?? '');
-      out.push(new ShareFile(
-        path,
-        String(item['server_filename'] ?? ''),
-        isdir ? 0 : Number(item['size'] ?? 0),
-        isdir,
-        targetDir,
-        '',
-        String(item['server_mtime'] ?? ''),
-        fsid
-      ));
+    return this.parsePersonalList(list, targetDir);
+  }
+
+  async searchPersonalFiles(keyword: string, cookie: string): Promise<ShareFile[]> {
+    const url = `https://pan.baidu.com/api/search?key=${encodeURIComponent(keyword.trim())}&recursion=1&page=1&num=100&web=1`;
+    const resp = await HttpClient.get(url, this.headers(cookie));
+    const json = resp.jsonObject();
+    const list = (json['list'] as Record<string, Object>[]) ?? [];
+    return this.parsePersonalList(list, '/');
+  }
+
+  async createFolder(parentDir: string, name: string, cookie: string): Promise<string> {
+    const bdstoken = await this.getBdstoken(cookie);
+    const base = parentDir === '/' || parentDir.length === 0 ? '' : parentDir.replace(/\/+$/, '');
+    const fullPath = `${base}/${name.trim()}`;
+    const url = `https://pan.baidu.com/api/create?a=commit&channel=chunlei&web=1&app_id=250528&bdstoken=${encodeURIComponent(bdstoken)}&clienttype=0`;
+    const body = `path=${encodeURIComponent(fullPath)}&isdir=1&size&block_list=%5B%5D&method=post&dataType=json`;
+    const resp = await HttpClient.postForm(url, body, this.headers(cookie, 'https://pan.baidu.com/disk/main'));
+    if (Number(resp.jsonObject()['errno'] ?? -1) !== 0) {
+      throw new Error('百度网盘新建文件夹失败');
     }
-    return out;
+    return fullPath;
+  }
+
+  async renameFile(path: string, newName: string, cookie: string): Promise<void> {
+    const bdstoken = await this.getBdstoken(cookie);
+    const opItem: Record<string, string> = { 'path': path, 'newname': newName.trim() };
+    const url = `https://pan.baidu.com/api/filemanager?opera=rename&async=2&onnest=fail&channel=chunlei&web=1&app_id=250528&bdstoken=${encodeURIComponent(bdstoken)}`;
+    const resp = await HttpClient.postForm(url, `filelist=${encodeURIComponent(JSON.stringify([opItem]))}`, this.headers(cookie));
+    if (Number(resp.jsonObject()['errno'] ?? -1) !== 0) {
+      throw new Error('百度网盘重命名失败');
+    }
+  }
+
+  async moveFiles(paths: string[], toDir: string, cookie: string): Promise<void> {
+    const bdstoken = await this.getBdstoken(cookie);
+    const dest = toDir.trim().length === 0 ? '/' : toDir;
+    const ops: Record<string, string>[] = [];
+    for (let i = 0; i < paths.length; i++) {
+      const segs = paths[i].split('/');
+      const fname = segs.length > 0 ? segs[segs.length - 1] : 'file';
+      ops.push({ 'path': paths[i], 'dest': dest, 'newname': fname });
+    }
+    const url = `https://pan.baidu.com/api/filemanager?opera=move&async=2&onnest=fail&channel=chunlei&web=1&app_id=250528&bdstoken=${encodeURIComponent(bdstoken)}`;
+    const resp = await HttpClient.postForm(url, `filelist=${encodeURIComponent(JSON.stringify(ops))}`, this.headers(cookie));
+    if (Number(resp.jsonObject()['errno'] ?? -1) !== 0) {
+      throw new Error('百度网盘移动文件失败');
+    }
+  }
+
+  async deleteFiles(paths: string[], cookie: string): Promise<void> {
+    const bdstoken = await this.getBdstoken(cookie);
+    const url = `https://pan.baidu.com/api/filemanager?opera=delete&async=2&onnest=fail&channel=chunlei&web=1&app_id=250528&bdstoken=${encodeURIComponent(bdstoken)}`;
+    const resp = await HttpClient.postForm(url, `filelist=${encodeURIComponent(JSON.stringify(paths))}`, this.headers(cookie));
+    if (Number(resp.jsonObject()['errno'] ?? -1) !== 0) {
+      throw new Error('百度网盘删除文件失败');
+    }
+  }
+
+  async createShareLink(fsIds: string[], title: string, expiredType: ShareExpire, passcode: string, cookie: string): Promise<ShareInfo> {
+    const bdstoken = await this.getBdstoken(cookie);
+    const days = ShareExpireHelper.daysOrNull(expiredType);
+    const period = days !== null ? days : 0;
+    const pwd = passcode.trim().length >= 4 ? passcode.trim().slice(0, 4) : 'yunx';
+    const url = `https://pan.baidu.com/share/set?channel=chunlei&web=1&app_id=250528&bdstoken=${encodeURIComponent(bdstoken)}`;
+    const body = `schannel=4&channel_list=%5B%5D&period=${period}&pwd=${encodeURIComponent(pwd)}&fid_list=${encodeURIComponent(JSON.stringify(fsIds))}`;
+    const resp = await HttpClient.postForm(url, body, this.headers(cookie));
+    const json = resp.jsonObject();
+    const link = String(json['link'] ?? '');
+    if (Number(json['errno'] ?? -1) !== 0 || link.length === 0) {
+      throw new Error(`创建百度网盘分享失败 (errno=${json['errno']})`);
+    }
+    return new ShareInfo(link, pwd, String(json['shareid'] ?? ''), title, expiredType);
   }
 
   async getPersonalDownloadLink(file: ShareFile, cookie: string): Promise<DownloadLink> {
@@ -130,5 +222,17 @@ export class BaiduApi {
     }
     const hdr = this.headers(cookie, 'https://pan.baidu.com/', BaiduApi.UA_NETDISK);
     return new DownloadLink(file.fid, file.fname, dlUrl, file.fsize, hdr, 'https://pan.baidu.com/');
+  }
+
+  private parsePersonalList(list: Record<string, Object>[], fallbackDir: string): ShareFile[] {
+    const out: ShareFile[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const isdir = Number(item['isdir'] ?? 0) === 1;
+      const path = String(item['path'] ?? '');
+      const fsid = String(item['fs_id'] ?? '');
+      out.push(new ShareFile(path, String(item['server_filename'] ?? ''), isdir ? 0 : Number(item['size'] ?? 0), isdir, fallbackDir, '', String(item['server_mtime'] ?? ''), fsid));
+    }
+    return out;
   }
 }

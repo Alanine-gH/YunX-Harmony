@@ -308,59 +308,130 @@ export class CryptoUtils {
   }
 
   static async encryptAesGcm(plainText: string, password: string): Promise<string> {
-    const rand = cryptoFramework.createRandom();
-    const saltBlob = await rand.generateRandom(16);
-    const ivBlob = await rand.generateRandom(12);
-    const keyBytes = CryptoUtils.deriveKey32(password, saltBlob.data);
-    const symKeyGen = cryptoFramework.createSymKeyGenerator('AES256');
-    const symKey = await symKeyGen.convertKey({ data: keyBytes });
-    const cipher = cryptoFramework.createCipher('AES256|GCM|PKCS7');
-    const gcmParams: cryptoFramework.GcmParamsSpec = {
-      iv: { data: ivBlob.data },
-      aad: { data: CryptoUtils.utf8ToBytes('yunx-harmony-v1') },
-      authTag: { data: new Uint8Array(16) },
-      algName: 'GcmParamsSpec'
-    };
-    await cipher.init(cryptoFramework.CryptoMode.ENCRYPT_MODE, symKey, gcmParams);
-    const plainBytes = CryptoUtils.utf8ToBytes(plainText);
-    const encPart = await cipher.update({ data: plainBytes });
-    const tagPart = await cipher.doFinal(null);
-    const payload = JSON.stringify({
-      v: 1,
-      alg: 'AES-256-GCM',
-      salt: CryptoUtils.base64Encode(saltBlob.data),
-      iv: CryptoUtils.base64Encode(ivBlob.data),
-      tag: CryptoUtils.base64Encode(tagPart.data),
-      ct: CryptoUtils.base64Encode(encPart.data)
-    });
-    return payload;
+    try {
+      const rand = cryptoFramework.createRandom();
+      const saltBlob = await rand.generateRandom(16);
+      const ivBlob = await rand.generateRandom(12);
+      const keyBytes = CryptoUtils.deriveKey32(password, saltBlob.data);
+      const symKeyGen = cryptoFramework.createSymKeyGenerator('AES256');
+      const symKey = await symKeyGen.convertKey({ data: keyBytes });
+      const cipher = cryptoFramework.createCipher('AES256|GCM|PKCS7');
+      const gcmParams: cryptoFramework.GcmParamsSpec = {
+        iv: { data: ivBlob.data },
+        aad: { data: CryptoUtils.utf8ToBytes('yunx-harmony-v1') },
+        authTag: { data: new Uint8Array(16) },
+        algName: 'GcmParamsSpec'
+      };
+      await cipher.init(cryptoFramework.CryptoMode.ENCRYPT_MODE, symKey, gcmParams);
+      const plainBytes = CryptoUtils.utf8ToBytes(plainText);
+      const encPart = await cipher.update({ data: plainBytes });
+      const tagPart = await cipher.doFinal(null);
+      const payloadObj: Record<string, Object> = {
+        'v': 1,
+        'alg': 'AES-256-GCM',
+        'salt': CryptoUtils.base64Encode(saltBlob.data),
+        'iv': CryptoUtils.base64Encode(ivBlob.data),
+        'tag': CryptoUtils.base64Encode(tagPart.data),
+        'ct': CryptoUtils.base64Encode(encPart.data)
+      };
+      return JSON.stringify(payloadObj);
+    } catch (e) {
+      throw new Error(`AES-GCM 加密失败: ${(e as Error).message}`);
+    }
   }
 
   static async decryptAesGcm(payloadJson: string, password: string): Promise<string> {
-    const obj = JSON.parse(payloadJson) as Record<string, Object>;
-    const salt = CryptoUtils.base64Decode(String(obj['salt'] ?? ''));
-    const iv = CryptoUtils.base64Decode(String(obj['iv'] ?? ''));
-    const tag = CryptoUtils.base64Decode(String(obj['tag'] ?? ''));
-    const ct = CryptoUtils.base64Decode(String(obj['ct'] ?? ''));
-    const keyBytes = CryptoUtils.deriveKey32(password, salt);
-    const symKeyGen = cryptoFramework.createSymKeyGenerator('AES256');
-    const symKey = await symKeyGen.convertKey({ data: keyBytes });
-    const cipher = cryptoFramework.createCipher('AES256|GCM|PKCS7');
-    const gcmParams: cryptoFramework.GcmParamsSpec = {
-      iv: { data: iv },
-      aad: { data: CryptoUtils.utf8ToBytes('yunx-harmony-v1') },
-      authTag: { data: tag },
-      algName: 'GcmParamsSpec'
-    };
-    await cipher.init(cryptoFramework.CryptoMode.DECRYPT_MODE, symKey, gcmParams);
-    const decPart = await cipher.update({ data: ct });
-    const finalPart = await cipher.doFinal(null);
-    const combined = new Uint8Array(decPart.data.length + (finalPart ? finalPart.data.length : 0));
-    combined.set(decPart.data, 0);
-    if (finalPart && finalPart.data.length > 0) {
-      combined.set(finalPart.data, decPart.data.length);
+    try {
+      const obj = JSON.parse(payloadJson) as Record<string, Object>;
+      const salt = CryptoUtils.base64Decode(String(obj['salt'] ?? ''));
+      const iv = CryptoUtils.base64Decode(String(obj['iv'] ?? ''));
+      const tag = CryptoUtils.base64Decode(String(obj['tag'] ?? ''));
+      const ct = CryptoUtils.base64Decode(String(obj['ct'] ?? ''));
+      const keyBytes = CryptoUtils.deriveKey32(password, salt);
+      const symKeyGen = cryptoFramework.createSymKeyGenerator('AES256');
+      const symKey = await symKeyGen.convertKey({ data: keyBytes });
+      const cipher = cryptoFramework.createCipher('AES256|GCM|PKCS7');
+      const gcmParams: cryptoFramework.GcmParamsSpec = {
+        iv: { data: iv },
+        aad: { data: CryptoUtils.utf8ToBytes('yunx-harmony-v1') },
+        authTag: { data: tag },
+        algName: 'GcmParamsSpec'
+      };
+      await cipher.init(cryptoFramework.CryptoMode.DECRYPT_MODE, symKey, gcmParams);
+      const decPart = await cipher.update({ data: ct });
+      const finalPart = await cipher.doFinal(null);
+      const combined = new Uint8Array(decPart.data.length + (finalPart ? finalPart.data.length : 0));
+      combined.set(decPart.data, 0);
+      if (finalPart && finalPart.data.length > 0) {
+        combined.set(finalPart.data, decPart.data.length);
+      }
+      return CryptoUtils.bytesToUtf8(combined);
+    } catch (e) {
+      throw new Error(`AES-GCM 解密失败: ${(e as Error).message}`);
     }
-    return CryptoUtils.bytesToUtf8(combined);
+  }
+
+  static async aes128EcbEncryptHex(plainText: string, keyUtf8: string): Promise<string> {
+    try {
+      const keyBytes = CryptoUtils.utf8ToBytes(keyUtf8);
+      const symKeyGen = cryptoFramework.createSymKeyGenerator('AES128');
+      const symKey = await symKeyGen.convertKey({ data: keyBytes });
+      const cipher = cryptoFramework.createCipher('AES128|ECB|PKCS7');
+      await cipher.init(cryptoFramework.CryptoMode.ENCRYPT_MODE, symKey, null);
+      const plainBytes = CryptoUtils.utf8ToBytes(plainText);
+      const out = await cipher.doFinal({ data: plainBytes });
+      return CryptoUtils.bytesToHex(out.data);
+    } catch (e) {
+      throw new Error(`AES-ECB 加密失败: ${(e as Error).message}`);
+    }
+  }
+
+  static async aes128CbcEncryptBase64(plainText: string, keyUtf8: string): Promise<string> {
+    try {
+      const rand = cryptoFramework.createRandom();
+      const ivBlob = await rand.generateRandom(16);
+      const keyBytes = CryptoUtils.utf8ToBytes(keyUtf8);
+      const symKeyGen = cryptoFramework.createSymKeyGenerator('AES128');
+      const symKey = await symKeyGen.convertKey({ data: keyBytes });
+      const cipher = cryptoFramework.createCipher('AES128|CBC|PKCS7');
+      const ivParams: cryptoFramework.IvParamsSpec = {
+        iv: { data: ivBlob.data },
+        algName: 'IvParamsSpec'
+      };
+      await cipher.init(cryptoFramework.CryptoMode.ENCRYPT_MODE, symKey, ivParams);
+      const plainBytes = CryptoUtils.utf8ToBytes(plainText);
+      const enc = await cipher.doFinal({ data: plainBytes });
+      const combined = new Uint8Array(16 + enc.data.length);
+      combined.set(ivBlob.data, 0);
+      combined.set(enc.data, 16);
+      return CryptoUtils.base64Encode(combined);
+    } catch (e) {
+      throw new Error(`AES-CBC 加密失败: ${(e as Error).message}`);
+    }
+  }
+
+  static async aes128CbcDecryptBase64(b64: string, keyUtf8: string): Promise<string> {
+    try {
+      const raw = CryptoUtils.base64Decode(b64.trim());
+      if (raw.length <= 16) {
+        throw new Error('AES-CBC 密文长度不足');
+      }
+      const iv = raw.slice(0, 16);
+      const ct = raw.slice(16);
+      const keyBytes = CryptoUtils.utf8ToBytes(keyUtf8);
+      const symKeyGen = cryptoFramework.createSymKeyGenerator('AES128');
+      const symKey = await symKeyGen.convertKey({ data: keyBytes });
+      const cipher = cryptoFramework.createCipher('AES128|CBC|PKCS7');
+      const ivParams: cryptoFramework.IvParamsSpec = {
+        iv: { data: iv },
+        algName: 'IvParamsSpec'
+      };
+      await cipher.init(cryptoFramework.CryptoMode.DECRYPT_MODE, symKey, ivParams);
+      const dec = await cipher.doFinal({ data: ct });
+      return CryptoUtils.bytesToUtf8(dec.data);
+    } catch (e) {
+      throw new Error(`AES-CBC 解密失败: ${(e as Error).message}`);
+    }
   }
 
   private static deriveKey32(password: string, salt: Uint8Array): Uint8Array {

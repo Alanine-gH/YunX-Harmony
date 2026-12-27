@@ -80,6 +80,57 @@ export class Pan123Api {
     return hdr;
   }
 
+  async passwordLogin(passport: string, password: string): Promise<string> {
+    const account = passport.trim();
+    if (account.length === 0 || password.length === 0) {
+      throw new Error('请输入 123 云盘账号和密码');
+    }
+    const hdr = new Map<string, string>();
+    hdr.set('platform', 'web');
+    hdr.set('app-version', '132');
+    hdr.set('loginuuid', this.deviceUuid);
+    hdr.set('Origin', 'https://user.123pan.cn');
+    hdr.set('Referer', 'https://user.123pan.cn/');
+    hdr.set('User-Agent', HttpClient.DEFAULT_UA);
+    const body = JSON.stringify({ 'passport': account, 'password': password, 'remember': false });
+    const resp = await HttpClient.postJson(Pan123Api.LOGIN_URL, body, hdr);
+    const json = resp.jsonObject();
+    const code = Number(json['code'] ?? -1);
+    const data = json['data'] as Record<string, Object> | undefined;
+    const token = data ? String(data['token'] ?? '') : '';
+    if (code !== 200 || token.length === 0) {
+      throw new Error(String(json['message'] ?? '123 云盘账号或密码错误'));
+    }
+    return token;
+  }
+
+  async searchPersonalFiles(keyword: string, token: string): Promise<ShareFile[]> {
+    const path = '/b/api/file/list/new';
+    const qs = `driveId=0&limit=100&next=0&orderBy=file_name&orderDirection=asc&parentFileId=0&trashed=false&SearchData=${encodeURIComponent(keyword.trim())}&Page=1&OnlyLookAbnormalFile=0`;
+    const resp = await HttpClient.get(`${Pan123Api.API_BASE}${path}?${qs}`, this.signedHeaders(path, token));
+    const data = resp.jsonObject()['data'] as Record<string, Object> | undefined;
+    const list = data ? ((data['InfoList'] as Record<string, Object>[]) ?? []) : [];
+    return this.parseFileList(list, '0');
+  }
+
+  async saveShareFiles(shareKey: string, files: ShareFile[], toParentId: string, token: string): Promise<void> {
+    const path = '/b/api/restful/goapi/v1/file/copy/save';
+    const ids: number[] = [];
+    for (let i = 0; i < files.length; i++) {
+      ids.push(Number(files[i].fid) || 0);
+    }
+    const body = JSON.stringify({
+      'shareKey': shareKey,
+      'fileIdList': ids,
+      'parentFileId': Number(toParentId) || 0
+    });
+    const resp = await HttpClient.postJson(`https://${shareKey}.mshare.123pan.cn${path}`, body, this.signedHeaders(path, token));
+    const json = resp.jsonObject();
+    if (Number(json['code'] ?? -1) !== 0) {
+      throw new Error(String(json['message'] ?? '转存到 123 云盘失败'));
+    }
+  }
+
   async fetchNickname(token: string): Promise<string> {
     const path = '/b/api/user/info';
     const resp = await HttpClient.get(`${Pan123Api.API_BASE}${path}`, this.signedHeaders(path, token));

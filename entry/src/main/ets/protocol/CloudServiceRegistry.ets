@@ -15,7 +15,13 @@ import { AlipanApi } from './alipan/AlipanApi';
 import { QuarkUcApi } from './quark/QuarkUcApi';
 import { Pan123Api } from './pan123/Pan123Api';
 import { BaiduApi } from './baidu/BaiduApi';
-import { DirectUrlProber, GitHubApi, GuangYaApi, Pan115Api, platformRootDir } from './other/OtherDrivesApi';
+import { GuangYaApi } from './guangya/GuangYaApi';
+import { Pan115Api } from './pan115/Pan115Api';
+import { LanzouApi } from './lanzou/LanzouApi';
+import { XunleiApi } from './xunlei/XunleiApi';
+import { C139Api } from './c139/C139Api';
+import { ILanzouApi } from './ilanzou/ILanzouApi';
+import { DirectUrlProber, GitHubApi, platformRootDir } from './other/OtherDrivesApi';
 
 export interface ResolveResult {
   session: ShareSession;
@@ -29,9 +35,13 @@ export class CloudServiceRegistry {
   readonly uc: QuarkUcApi = new QuarkUcApi(SharePlatform.UC);
   readonly pan123: Pan123Api = new Pan123Api();
   readonly baidu: BaiduApi = new BaiduApi();
-  readonly github: GitHubApi = new GitHubApi();
   readonly guangya: GuangYaApi = new GuangYaApi();
   readonly pan115: Pan115Api = new Pan115Api();
+  readonly lanzou: LanzouApi = new LanzouApi();
+  readonly xunlei: XunleiApi = new XunleiApi();
+  readonly c139: C139Api = new C139Api();
+  readonly ilanzou: ILanzouApi = new ILanzouApi();
+  readonly github: GitHubApi = new GitHubApi();
 
   static getInstance(): CloudServiceRegistry {
     if (CloudServiceRegistry.instance === null) {
@@ -40,7 +50,6 @@ export class CloudServiceRegistry {
     return CloudServiceRegistry.instance;
   }
 
-  // ---------- Alipan auto-refresh & resourceDriveId backfill ----------
   async ensureValidAlipanAccount(): Promise<AccountRecord> {
     const storage = StorageService.getInstance();
     let acc = storage.getPrimaryAccount(SharePlatform.ALIPAN);
@@ -68,7 +77,7 @@ export class CloudServiceRegistry {
         };
         storage.upsertAccount(acc);
       } catch {
-        // keep existing accessToken if refresh fails transiently
+        // keep existing accessToken on transient error
       }
     }
     if (acc.resourceDriveId.length === 0 || acc.defaultDriveId.length === 0 || acc.userId.length === 0) {
@@ -96,6 +105,11 @@ export class CloudServiceRegistry {
     return acc;
   }
 
+  async login123WithPassword(passport: string, password: string): Promise<AccountRecord> {
+    const token = await this.pan123.passwordLogin(passport, password);
+    return await this.loginWithCredential(SharePlatform.PAN123, token);
+  }
+
   async loginWithCredential(platform: SharePlatform, rawInput: string): Promise<AccountRecord> {
     const trimmed = rawInput.trim();
     if (trimmed.length === 0) {
@@ -119,6 +133,21 @@ export class CloudServiceRegistry {
     } else if (platform === SharePlatform.BAIDU) {
       nickname = await this.baidu.fetchNickname(trimmed);
       userId = `baidu_${nickname}`;
+    } else if (platform === SharePlatform.PAN115) {
+      nickname = await this.pan115.fetchNickname(trimmed);
+      userId = `pan115_${nickname}`;
+    } else if (platform === SharePlatform.GUANGYA) {
+      nickname = await this.guangya.fetchNickname(trimmed);
+      userId = `guangya_${nickname}`;
+    } else if (platform === SharePlatform.XUNLEI) {
+      nickname = await this.xunlei.fetchNickname(trimmed);
+      userId = `xunlei_${Date.now()}`;
+    } else if (platform === SharePlatform.C139) {
+      nickname = await this.c139.fetchNickname(trimmed);
+      userId = `c139_${nickname}`;
+    } else if (platform === SharePlatform.ILANZOU) {
+      nickname = await this.ilanzou.fetchNickname(trimmed);
+      userId = `ilanzou_${nickname}`;
     }
     const existingCount = storage.getAccountsByPlatform(platform).length;
     const record: AccountRecord = {
@@ -214,6 +243,21 @@ export class CloudServiceRegistry {
     if (platform === SharePlatform.BAIDU) {
       return await this.baidu.getQuota(acc.credential);
     }
+    if (platform === SharePlatform.PAN115) {
+      return await this.pan115.getQuota(acc.credential);
+    }
+    if (platform === SharePlatform.GUANGYA) {
+      return await this.guangya.getQuota(acc.credential);
+    }
+    if (platform === SharePlatform.XUNLEI) {
+      return await this.xunlei.getQuota(acc.credential);
+    }
+    if (platform === SharePlatform.C139) {
+      return await this.c139.getQuota(acc.credential);
+    }
+    if (platform === SharePlatform.ILANZOU) {
+      return await this.ilanzou.getQuota(acc.credential);
+    }
     return null;
   }
 
@@ -246,20 +290,41 @@ export class CloudServiceRegistry {
     }
     if (parsed.platform === SharePlatform.BAIDU) {
       const sekey = await this.baidu.verifyShare(parsed.shareId, pwd, cred);
-      const files = await this.baidu.listShareFiles(parsed.shareId, sekey, '', cred);
-      const session = new ShareSession(SharePlatform.BAIDU, parsed.shareId, sekey, `百度网盘分享 ${parsed.shareId}`, parsed.rawUrl, pwd, '');
-      return { session: session, files: files };
+      const meta = await this.baidu.listShareWithMeta(parsed.shareId, sekey, '', cred);
+      const extra = `${meta.shareId}|${meta.uk}`;
+      const session = new ShareSession(SharePlatform.BAIDU, parsed.shareId, sekey, `百度网盘分享 ${parsed.shareId}`, parsed.rawUrl, pwd, '', extra);
+      return { session: session, files: meta.files };
     }
     if (parsed.platform === SharePlatform.GUANGYA) {
-      const files = await this.guangya.listShareFiles(parsed.shareId, pwd, '');
-      const stoken = files.length > 0 ? files[0].fidToken : '';
-      const session = new ShareSession(SharePlatform.GUANGYA, parsed.shareId, stoken, `光鸭云盘分享 ${parsed.shareId}`, parsed.rawUrl, pwd, '');
+      const init = await this.guangya.initShare(parsed.shareId, pwd);
+      const files = await this.guangya.listShareFiles(init.accessToken, '');
+      const session = new ShareSession(SharePlatform.GUANGYA, parsed.shareId, init.accessToken, init.title, parsed.rawUrl, pwd, '');
       return { session: session, files: files };
     }
     if (parsed.platform === SharePlatform.PAN115) {
-      const files = await this.pan115.listShareFiles(parsed.shareId, pwd, '0', cred);
-      const session = new ShareSession(SharePlatform.PAN115, parsed.shareId, pwd, `115网盘分享 ${parsed.shareId}`, parsed.rawUrl, pwd, '0');
+      const snap = await this.pan115.listShareSnapshot(parsed.shareId, pwd, '0', cred);
+      const session = new ShareSession(SharePlatform.PAN115, parsed.shareId, pwd, snap.title, parsed.rawUrl, pwd, '0', snap.userId);
+      return { session: session, files: snap.files };
+    }
+    if (parsed.platform === SharePlatform.XUNLEI) {
+      const init = await this.xunlei.listShareFiles(parsed.shareId, pwd, '', cred);
+      const session = new ShareSession(SharePlatform.XUNLEI, parsed.shareId, init.passCodeToken, init.title, parsed.rawUrl, pwd, '');
+      return { session: session, files: init.files };
+    }
+    if (parsed.platform === SharePlatform.C139) {
+      const res = await this.c139.resolveShare(parsed.shareId, pwd);
+      const session = new ShareSession(SharePlatform.C139, parsed.shareId, '', res.title, parsed.rawUrl, res.passwd, 'root');
+      return { session: session, files: res.files };
+    }
+    if (parsed.platform === SharePlatform.ILANZOU) {
+      const files = await this.ilanzou.listShareFiles(parsed.shareId, '');
+      const session = new ShareSession(SharePlatform.ILANZOU, parsed.shareId, '', `蓝奏优享分享 ${parsed.shareId}`, parsed.rawUrl, pwd, '');
       return { session: session, files: files };
+    }
+    if (parsed.platform === SharePlatform.LANZOU) {
+      const res = await this.lanzou.resolveShare(parsed.rawUrl, pwd);
+      const session = new ShareSession(SharePlatform.LANZOU, parsed.shareId, '', res.title, parsed.rawUrl, pwd, '', res.origin);
+      return { session: session, files: res.files };
     }
     if (parsed.platform === SharePlatform.GITHUB) {
       const files = await this.github.listRepoOrRelease(parsed.shareId, '', cred);
@@ -285,13 +350,25 @@ export class CloudServiceRegistry {
       return await this.pan123.listShareFiles(session.shareId, session.pwd, dirFid);
     }
     if (session.platform === SharePlatform.BAIDU) {
-      return await this.baidu.listShareFiles(session.shareId, session.stoken, dirFid, cred);
+      const meta = await this.baidu.listShareWithMeta(session.shareId, session.stoken, dirFid, cred);
+      return meta.files;
     }
     if (session.platform === SharePlatform.GUANGYA) {
-      return await this.guangya.listShareFiles(session.shareId, session.pwd, dirFid);
+      return await this.guangya.listShareFiles(session.stoken, dirFid);
     }
     if (session.platform === SharePlatform.PAN115) {
-      return await this.pan115.listShareFiles(session.shareId, session.pwd, dirFid, cred);
+      const snap = await this.pan115.listShareSnapshot(session.shareId, session.pwd, dirFid, cred);
+      return snap.files;
+    }
+    if (session.platform === SharePlatform.XUNLEI) {
+      const init = await this.xunlei.listShareFiles(session.shareId, session.pwd, dirFid, cred);
+      return init.files;
+    }
+    if (session.platform === SharePlatform.C139) {
+      return await this.c139.listShareFiles(session.shareId, dirFid, session.pwd);
+    }
+    if (session.platform === SharePlatform.ILANZOU) {
+      return await this.ilanzou.listShareFiles(session.shareId, dirFid);
     }
     if (session.platform === SharePlatform.GITHUB) {
       if (dirFid.startsWith('repo:')) {
@@ -316,6 +393,20 @@ export class CloudServiceRegistry {
     if (session.platform === SharePlatform.GITHUB) {
       const mirror = storage.getSettings().githubMirror;
       return this.github.buildDownloadLink(file, mirror);
+    }
+    if (session.platform === SharePlatform.LANZOU) {
+      const targetUrl = file.fidToken.startsWith('http') ? file.fidToken : session.rawUrl;
+      return await this.lanzou.getShareDownloadLink(targetUrl, file.fname, session.pwd);
+    }
+    if (session.platform === SharePlatform.ILANZOU) {
+      return await this.ilanzou.getShareDownloadLink(session.shareId, file);
+    }
+    if (session.platform === SharePlatform.C139) {
+      const c139Acc = storage.getPrimaryAccount(SharePlatform.C139);
+      return await this.c139.getShareDownloadLink(session.shareId, file, c139Acc ? c139Acc.credential : '');
+    }
+    if (session.platform === SharePlatform.GUANGYA) {
+      return await this.guangya.getShareDownloadLink(file, session.stoken);
     }
     if (session.platform === SharePlatform.ALIPAN) {
       const acc = await this.ensureValidAlipanAccount();
@@ -360,6 +451,32 @@ export class CloudServiceRegistry {
       await this.uc.saveShareFiles(session.shareId, session.stoken, files, toDirFid, acc.credential);
       return;
     }
+    if (session.platform === SharePlatform.PAN123) {
+      await this.pan123.saveShareFiles(session.shareId, files, toDirFid, acc.credential);
+      return;
+    }
+    if (session.platform === SharePlatform.BAIDU) {
+      const parts = session.extra.split('|');
+      const shareId = parts.length > 0 ? parts[0] : '';
+      const uk = parts.length > 1 ? parts[1] : '';
+      await this.baidu.saveShareFiles(shareId, uk, session.stoken, files, toDirFid, acc.credential);
+      return;
+    }
+    if (session.platform === SharePlatform.PAN115) {
+      const ids = files.map((f: ShareFile) => f.fid);
+      await this.pan115.saveShareFiles(session.shareId, session.pwd, session.extra, ids, toDirFid, acc.credential);
+      return;
+    }
+    if (session.platform === SharePlatform.GUANGYA) {
+      const ids = files.map((f: ShareFile) => f.fid);
+      await this.guangya.saveShareFiles(session.stoken, ids, toDirFid, acc.credential);
+      return;
+    }
+    if (session.platform === SharePlatform.XUNLEI) {
+      const ids = files.map((f: ShareFile) => f.fid);
+      await this.xunlei.saveShareFiles(session.shareId, session.stoken, ids, toDirFid, acc.credential);
+      return;
+    }
     throw new Error(`${getPlatformName(session.platform)}暂未开放一键转存`);
   }
 
@@ -389,6 +506,21 @@ export class CloudServiceRegistry {
     if (platform === SharePlatform.BAIDU) {
       return await this.baidu.listPersonalFiles(targetDir, acc.credential);
     }
+    if (platform === SharePlatform.PAN115) {
+      return await this.pan115.listPersonalFiles(targetDir, acc.credential);
+    }
+    if (platform === SharePlatform.GUANGYA) {
+      return await this.guangya.listPersonalFiles(acc.credential, targetDir);
+    }
+    if (platform === SharePlatform.XUNLEI) {
+      return await this.xunlei.listPersonalFiles(targetDir, acc.credential);
+    }
+    if (platform === SharePlatform.C139) {
+      return await this.c139.listPersonalFiles(targetDir, acc.credential);
+    }
+    if (platform === SharePlatform.ILANZOU) {
+      return await this.ilanzou.listPersonalFiles(acc.credential, targetDir);
+    }
     throw new Error(`${getPlatformName(platform)}暂不支持个人盘目录浏览`);
   }
 
@@ -409,6 +541,15 @@ export class CloudServiceRegistry {
     }
     if (platform === SharePlatform.UC) {
       return await this.uc.searchPersonalFiles(keyword, acc.credential);
+    }
+    if (platform === SharePlatform.PAN123) {
+      return await this.pan123.searchPersonalFiles(keyword, acc.credential);
+    }
+    if (platform === SharePlatform.BAIDU) {
+      return await this.baidu.searchPersonalFiles(keyword, acc.credential);
+    }
+    if (platform === SharePlatform.PAN115) {
+      return await this.pan115.searchPersonalFiles(keyword, acc.credential);
     }
     throw new Error(`${getPlatformName(platform)}暂不支持个人盘全局搜索`);
   }
@@ -433,6 +574,24 @@ export class CloudServiceRegistry {
     }
     if (platform === SharePlatform.PAN123) {
       return await this.pan123.createFolder(parentFid, name, acc.credential);
+    }
+    if (platform === SharePlatform.BAIDU) {
+      return await this.baidu.createFolder(parentFid, name, acc.credential);
+    }
+    if (platform === SharePlatform.PAN115) {
+      return await this.pan115.createFolder(parentFid, name, acc.credential);
+    }
+    if (platform === SharePlatform.GUANGYA) {
+      return await this.guangya.createFolder(acc.credential, parentFid, name);
+    }
+    if (platform === SharePlatform.XUNLEI) {
+      return await this.xunlei.createFolder(parentFid, name, acc.credential);
+    }
+    if (platform === SharePlatform.C139) {
+      return await this.c139.createFolder(parentFid, name, acc.credential);
+    }
+    if (platform === SharePlatform.ILANZOU) {
+      return await this.ilanzou.createFolder(acc.credential, parentFid, name);
     }
     throw new Error(`${getPlatformName(platform)}暂不支持新建文件夹`);
   }
@@ -462,10 +621,82 @@ export class CloudServiceRegistry {
       await this.pan123.renameFile(fid, newName, acc.credential);
       return;
     }
+    if (platform === SharePlatform.BAIDU) {
+      await this.baidu.renameFile(fid, newName, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.PAN115) {
+      await this.pan115.renameFile(fid, newName, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.GUANGYA) {
+      await this.guangya.renameFile(acc.credential, fid, newName);
+      return;
+    }
+    if (platform === SharePlatform.C139) {
+      await this.c139.renameFile(fid, newName, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.ILANZOU) {
+      await this.ilanzou.renameEntry(acc.credential, fid, newName);
+      return;
+    }
     throw new Error(`${getPlatformName(platform)}暂不支持重命名`);
   }
 
-  async deletePersonalFiles(platform: SharePlatform, fids: string[], alipanUseBackup: boolean = false): Promise<void> {
+  async movePersonalFiles(platform: SharePlatform, fids: string[], toDirFid: string, alipanUseBackup: boolean = false): Promise<void> {
+    if (platform === SharePlatform.ALIPAN) {
+      const acc = await this.ensureValidAlipanAccount();
+      const driveId = alipanUseBackup
+        ? (acc.defaultDriveId.length > 0 ? acc.defaultDriveId : acc.resourceDriveId)
+        : (acc.resourceDriveId.length > 0 ? acc.resourceDriveId : acc.defaultDriveId);
+      await this.alipan.moveFiles(acc.credential, driveId, fids, toDirFid, acc.userId);
+      return;
+    }
+    const acc = StorageService.getInstance().getPrimaryAccount(platform);
+    if (acc === null) {
+      throw new Error(`请先登录${getPlatformName(platform)}`);
+    }
+    if (platform === SharePlatform.QUARK) {
+      await this.quark.moveFiles(fids, toDirFid, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.UC) {
+      await this.uc.moveFiles(fids, toDirFid, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.PAN123) {
+      await this.pan123.moveFiles(fids, toDirFid, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.BAIDU) {
+      await this.baidu.moveFiles(fids, toDirFid, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.PAN115) {
+      await this.pan115.moveFiles(fids, toDirFid, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.GUANGYA) {
+      await this.guangya.moveFiles(acc.credential, fids, toDirFid);
+      return;
+    }
+    if (platform === SharePlatform.XUNLEI) {
+      await this.xunlei.moveFiles(fids, toDirFid, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.C139) {
+      await this.c139.moveFiles(fids, toDirFid, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.ILANZOU) {
+      await this.ilanzou.moveEntries(acc.credential, fids, toDirFid);
+      return;
+    }
+    throw new Error(`${getPlatformName(platform)}暂不支持移动文件`);
+  }
+
+  async deletePersonalFiles(platform: SharePlatform, fids: string[], parentFid: string = '0', alipanUseBackup: boolean = false): Promise<void> {
     if (platform === SharePlatform.ALIPAN) {
       const acc = await this.ensureValidAlipanAccount();
       const driveId = alipanUseBackup
@@ -490,17 +721,42 @@ export class CloudServiceRegistry {
       await this.pan123.deleteFiles(fids, acc.credential);
       return;
     }
+    if (platform === SharePlatform.BAIDU) {
+      await this.baidu.deleteFiles(fids, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.PAN115) {
+      await this.pan115.deleteFiles(fids, parentFid, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.GUANGYA) {
+      await this.guangya.deleteFiles(acc.credential, fids);
+      return;
+    }
+    if (platform === SharePlatform.XUNLEI) {
+      await this.xunlei.deleteFiles(fids, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.C139) {
+      await this.c139.deleteFiles(fids, acc.credential);
+      return;
+    }
+    if (platform === SharePlatform.ILANZOU) {
+      await this.ilanzou.deleteEntries(acc.credential, fids);
+      return;
+    }
     throw new Error(`${getPlatformName(platform)}暂不支持删除`);
   }
 
   async createPersonalShare(
     platform: SharePlatform,
-    fids: string[],
+    files: ShareFile[],
     title: string,
     expiredType: ShareExpire,
     passcode: string,
     alipanUseBackup: boolean = false
   ): Promise<ShareInfo> {
+    const fids = files.map((f: ShareFile) => f.fid);
     if (platform === SharePlatform.ALIPAN) {
       const acc = await this.ensureValidAlipanAccount();
       const driveId = alipanUseBackup
@@ -520,6 +776,16 @@ export class CloudServiceRegistry {
     }
     if (platform === SharePlatform.PAN123) {
       return await this.pan123.createShareLink(fids, title, expiredType, passcode, acc.credential);
+    }
+    if (platform === SharePlatform.BAIDU) {
+      const fsIds = files.map((f: ShareFile) => f.sourceFid.length > 0 ? f.sourceFid : f.fid);
+      return await this.baidu.createShareLink(fsIds, title, expiredType, passcode, acc.credential);
+    }
+    if (platform === SharePlatform.PAN115) {
+      return await this.pan115.createShareLink(fids, title, expiredType, passcode, acc.credential);
+    }
+    if (platform === SharePlatform.GUANGYA) {
+      return await this.guangya.createShareLink(acc.credential, fids, title, expiredType, passcode);
     }
     throw new Error(`${getPlatformName(platform)}暂不支持创建分享`);
   }
@@ -548,7 +814,81 @@ export class CloudServiceRegistry {
     if (platform === SharePlatform.BAIDU) {
       return await this.baidu.getPersonalDownloadLink(file, acc.credential);
     }
+    if (platform === SharePlatform.PAN115) {
+      return await this.pan115.getPersonalDownloadLink(file, acc.credential);
+    }
+    if (platform === SharePlatform.GUANGYA) {
+      return await this.guangya.getPersonalDownloadLink(acc.credential, file);
+    }
+    if (platform === SharePlatform.XUNLEI) {
+      return await this.xunlei.getPersonalDownloadLink(file, acc.credential);
+    }
+    if (platform === SharePlatform.C139) {
+      return await this.c139.getPersonalDownloadLink(file, acc.credential);
+    }
+    if (platform === SharePlatform.ILANZOU) {
+      return await this.ilanzou.getPersonalDownloadLink(acc.credential, file);
+    }
     throw new Error(`${getPlatformName(platform)}暂不支持个人盘直链下载`);
+  }
+
+  async collectRecursivePersonalFiles(
+    platform: SharePlatform,
+    targets: ShareFile[],
+    alipanUseBackup: boolean = false,
+    maxFiles: number = 120
+  ): Promise<ShareFile[]> {
+    const collected: ShareFile[] = [];
+    const visit = async (items: ShareFile[], depth: number): Promise<void> => {
+      if (depth > 8 || collected.length >= maxFiles) {
+        return;
+      }
+      for (let i = 0; i < items.length; i++) {
+        if (collected.length >= maxFiles) {
+          return;
+        }
+        const item = items[i];
+        if (!item.isdir) {
+          collected.push(item);
+        } else {
+          try {
+            const children = await this.listPersonalFiles(platform, item.fid, alipanUseBackup);
+            await visit(children, depth + 1);
+          } catch {
+            // skip unreadable subfolder
+          }
+        }
+      }
+    };
+    await visit(targets, 0);
+    return collected;
+  }
+
+  async collectRecursiveShareFiles(session: ShareSession, targets: ShareFile[], maxFiles: number = 120): Promise<ShareFile[]> {
+    const collected: ShareFile[] = [];
+    const visit = async (items: ShareFile[], depth: number): Promise<void> => {
+      if (depth > 8 || collected.length >= maxFiles) {
+        return;
+      }
+      for (let i = 0; i < items.length; i++) {
+        if (collected.length >= maxFiles) {
+          return;
+        }
+        const item = items[i];
+        if (!item.isdir) {
+          collected.push(item);
+        } else {
+          try {
+            const children = await this.listShareSubDir(session, item.fid);
+            await visit(children, depth + 1);
+          } catch {
+            // skip unreadable subfolder
+          }
+        }
+      }
+    };
+    await visit(targets, 0);
+    return collected;
   }
 
   async cleanupTempFile(platform: SharePlatform, cleanupDirFid: string, cleanupDriveId: string): Promise<void> {

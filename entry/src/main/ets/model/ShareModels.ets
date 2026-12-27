@@ -142,7 +142,7 @@ export const CLOUD_PLATFORMS: PlatformMeta[] = [
     accentHex: '#0D9488',
     logoMedia: 'logo_123pan',
     loginUrl: 'https://www.123pan.com/',
-    credentialHint: '粘贴 123 云盘 Bearer Token（或网页登录提取 authorToken）',
+    credentialHint: '支持账密直登、网页登录提取 authorToken，或粘贴 Bearer Token',
     supportsPersonalDrive: true,
     supportsSave: true,
     supportsGuestDownload: true
@@ -214,8 +214,8 @@ export const CLOUD_PLATFORMS: PlatformMeta[] = [
     accentHex: '#10B981',
     logoMedia: 'logo_ilanzou',
     loginUrl: 'https://www.ilanzou.com/',
-    credentialHint: '粘贴蓝奏云优享版 appToken',
-    supportsPersonalDrive: false,
+    credentialHint: '分享免登录解析直下；登录可粘贴蓝奏云优享版 appToken',
+    supportsPersonalDrive: true,
     supportsSave: false,
     supportsGuestDownload: true
   },

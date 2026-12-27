@@ -97,91 +97,6 @@ export class GitHubApi {
   }
 }
 
-export class GuangYaApi {
-  static readonly API_BASE = 'https://api.guangyapan.com';
-  static readonly ACCOUNT_BASE = 'https://account.guangyapan.com';
-
-  private headers(token: string): Map<string, string> {
-    const hdr = new Map<string, string>();
-    hdr.set('User-Agent', HttpClient.DEFAULT_UA);
-    hdr.set('Origin', 'https://www.guangyapan.com');
-    hdr.set('Referer', 'https://www.guangyapan.com/');
-    if (token.trim().length > 0) {
-      hdr.set('Authorization', `Bearer ${token.trim().replace(/^Bearer\s+/i, '')}`);
-    }
-    return hdr;
-  }
-
-  async listShareFiles(shareId: string, pwd: string, parentId: string = ''): Promise<ShareFile[]> {
-    const tokenResp = await HttpClient.postJson(
-      `${GuangYaApi.API_BASE}/userres/v1/get_share_access_token`,
-      JSON.stringify({ 'share_id': shareId, 'pass_code': pwd }),
-      this.headers('')
-    );
-    const accessToken = String(tokenResp.jsonObject()['share_access_token'] ?? '');
-    const resp = await HttpClient.postJson(
-      `${GuangYaApi.API_BASE}/userres/v1/get_share_page_files_list`,
-      JSON.stringify({ 'share_id': shareId, 'share_access_token': accessToken, 'parent_id': parentId, 'limit': 100 }),
-      this.headers('')
-    );
-    const list = (resp.jsonObject()['files'] as Record<string, Object>[]) ?? [];
-    const out: ShareFile[] = [];
-    for (let i = 0; i < list.length; i++) {
-      const item = list[i];
-      const isdir = String(item['kind'] ?? '') === 'drive#folder';
-      out.push(new ShareFile(
-        String(item['id'] ?? ''),
-        String(item['name'] ?? ''),
-        isdir ? 0 : Number(item['size'] ?? 0),
-        isdir,
-        parentId,
-        accessToken,
-        String(item['modified_time'] ?? '')
-      ));
-    }
-    return out;
-  }
-}
-
-export class Pan115Api {
-  private headers(cookie: string): Map<string, string> {
-    const hdr = new Map<string, string>();
-    hdr.set('User-Agent', HttpClient.DEFAULT_UA);
-    hdr.set('Referer', 'https://115.com/');
-    if (cookie.trim().length > 0) {
-      hdr.set('Cookie', cookie.trim());
-    }
-    return hdr;
-  }
-
-  async listShareFiles(shareCode: string, receiveCode: string, cid: string = '0', cookie: string = ''): Promise<ShareFile[]> {
-    const url = `https://webapi.115.com/share/snap?share_code=${encodeURIComponent(shareCode)}&receive_code=${encodeURIComponent(receiveCode)}&offset=0&limit=100&cid=${encodeURIComponent(cid)}`;
-    const resp = await HttpClient.get(url, this.headers(cookie));
-    const json = resp.jsonObject();
-    if (!Boolean(json['state'] ?? false)) {
-      throw new Error(String(json['error'] ?? '获取 115 分享列表失败'));
-    }
-    const data = json['data'] as Record<string, Object> | undefined;
-    const list = data ? ((data['list'] as Record<string, Object>[]) ?? []) : [];
-    const out: ShareFile[] = [];
-    for (let i = 0; i < list.length; i++) {
-      const item = list[i];
-      const isdir = !item['fid'];
-      const fid = isdir ? String(item['cid'] ?? '') : String(item['fid'] ?? '');
-      out.push(new ShareFile(
-        fid,
-        String(item['n'] ?? ''),
-        isdir ? 0 : Number(item['s'] ?? 0),
-        isdir,
-        cid,
-        String(item['pc'] ?? ''),
-        String(item['t'] ?? '')
-      ));
-    }
-    return out;
-  }
-}
-
 export class DirectUrlProber {
   static async probe(url: string): Promise<ShareFile> {
     let size = -1;
@@ -204,7 +119,7 @@ export class DirectUrlProber {
         fileName = mPlain[1].trim();
       }
     } catch {
-      // ignore HEAD probe errors; proceed with URL name
+      // ignore HEAD probe errors
     }
     if (fileName.length === 0) {
       const cleanPath = url.split('?')[0].split('#')[0];
@@ -220,10 +135,10 @@ export function platformRootDir(platform: SharePlatform): string {
   if (platform === SharePlatform.ALIPAN) {
     return 'root';
   }
-  if (platform === SharePlatform.BAIDU) {
+  if (platform === SharePlatform.BAIDU || platform === SharePlatform.C139) {
     return '/';
   }
-  if (platform === SharePlatform.GUANGYA || platform === SharePlatform.GITHUB) {
+  if (platform === SharePlatform.GUANGYA || platform === SharePlatform.XUNLEI || platform === SharePlatform.GITHUB) {
     return '';
   }
   return '0';
