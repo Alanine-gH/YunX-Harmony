@@ -880,14 +880,24 @@ export struct ResolveTab {
                   Text(file.isdir ? '文件夹' : `${FormatUtils.formatBytes(file.fsize)}${file.modifyTime.length > 0 ? ' · ' + FormatUtils.formatTimestamp(file.modifyTime) : ''}`)
                     .fontSize(12)
                     .fontColor($r('app.color.text_tertiary'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
                 .layoutWeight(1)
+                .constraintSize({ minWidth: 96 })
                 .alignItems(HorizontalAlign.Start)
+                .onClick(() => {
+                  if (this.multiSelect) {
+                    this.toggleSelect(file.fid);
+                  } else if (file.isdir) {
+                    this.enterFolder(file);
+                  }
+                })
 
                 if (!this.multiSelect) {
                   if (this.session !== null && getPlatformMeta(this.session.platform).supportsSave) {
                     Button('转存')
-                      .height(32)
+                      .height(30)
                       .fontSize(12)
                       .backgroundColor($r('app.color.brand_primary_soft'))
                       .fontColor($r('app.color.brand_primary'))
@@ -895,7 +905,7 @@ export struct ResolveTab {
                       .onClick(() => { this.openSaveDialog([file]); })
                   }
                   Button(file.isdir ? '整夹下' : '下载')
-                    .height(32)
+                    .height(30)
                     .fontSize(12)
                     .backgroundColor($r('app.color.brand_primary'))
                     .fontColor('#FFFFFF')
@@ -908,13 +918,6 @@ export struct ResolveTab {
               .padding(12)
               .borderRadius(12)
               .backgroundColor($r('app.color.card_bg'))
-              .onClick(() => {
-                if (this.multiSelect) {
-                  this.toggleSelect(file.fid);
-                } else if (file.isdir) {
-                  this.enterFolder(file);
-                }
-              })
             }
           }, (file: ShareFile) => file.fid)
         }

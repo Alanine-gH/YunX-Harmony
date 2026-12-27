@@ -9,6 +9,7 @@ oh_modules/
 */.test/
 build/
 */build/
+/.appanalyzer/
 local.properties
 hvigorfile.js
 oh-package-lock.json5
