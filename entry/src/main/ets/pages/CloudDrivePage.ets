@@ -51,6 +51,12 @@ struct CloudDrivePage {
   @State shareExpire: ShareExpire = ShareExpire.SEVEN_DAYS;
   @State sharePasscode: string = '';
   @State createdShare: ShareInfo | null = null;
+  // Move file/folder picker state
+  @State showMoveSheet: boolean = false;
+  @State moveTargets: ShareFile[] = [];
+  @State moveDirs: ShareFile[] = [];
+  @State moveCrumbs: DirCrumb[] = [];
+  @State moveLoading: boolean = false;
 
   aboutToAppear(): void {
     const params = router.getParams() as CloudParams | undefined;
@@ -171,7 +177,7 @@ struct CloudDrivePage {
     this.operating = true;
     try {
       const fids = targets.map((f: ShareFile) => f.fid);
-      await CloudServiceRegistry.getInstance().deletePersonalFiles(this.platform, fids, this.alipanUseBackup);
+      await CloudServiceRegistry.getInstance().deletePersonalFiles(this.platform, fids, this.currentDirFid(), this.alipanUseBackup);
       this.multiSelect = false;
       this.selectedFids = [];
       this.toast(`已删除 ${targets.length} 项`);
@@ -189,11 +195,10 @@ struct CloudDrivePage {
     }
     this.operating = true;
     try {
-      const fids = this.shareTargets.map((f: ShareFile) => f.fid);
       const title = this.shareTargets[0].fname;
       this.createdShare = await CloudServiceRegistry.getInstance().createPersonalShare(
         this.platform,
-        fids,
+        this.shareTargets,
         title,
         this.shareExpire,
         this.sharePasscode,
@@ -209,10 +214,54 @@ struct CloudDrivePage {
     }
   }
 
+  private async openMoveSheet(targets: ShareFile[]): Promise<void> {
+    if (targets.length === 0) {
+      return;
+    }
+    this.moveTargets = targets;
+    const rootFid = platformRootDir(this.platform);
+    this.moveCrumbs = [{ fid: rootFid, name: this.rootLabel() }];
+    this.showMoveSheet = true;
+    await this.loadMoveDirs(rootFid);
+  }
+
+  private async loadMoveDirs(parentFid: string): Promise<void> {
+    this.moveLoading = true;
+    try {
+      const list = await CloudServiceRegistry.getInstance().listPersonalFiles(this.platform, parentFid, this.alipanUseBackup);
+      const excluded = this.moveTargets.map((f: ShareFile) => f.fid);
+      this.moveDirs = list.filter((f: ShareFile) => f.isdir && !excluded.includes(f.fid));
+    } catch (e) {
+      this.toast((e as Error).message || '加载目标目录失败');
+      this.moveDirs = [];
+    } finally {
+      this.moveLoading = false;
+    }
+  }
+
+  private async confirmMoveToCurrentDir(): Promise<void> {
+    if (this.moveTargets.length === 0 || this.moveCrumbs.length === 0) {
+      return;
+    }
+    const dest = this.moveCrumbs[this.moveCrumbs.length - 1];
+    this.operating = true;
+    try {
+      const fids = this.moveTargets.map((f: ShareFile) => f.fid);
+      await CloudServiceRegistry.getInstance().movePersonalFiles(this.platform, fids, dest.fid, this.alipanUseBackup);
+      this.showMoveSheet = false;
+      this.multiSelect = false;
+      this.selectedFids = [];
+      this.toast(`已移动 ${this.moveTargets.length} 项到「${dest.name}」`);
+      await this.loadDir(this.currentDirFid());
+    } catch (e) {
+      this.toast((e as Error).message || '移动失败');
+    } finally {
+      this.operating = false;
+    }
+  }
+
   private async doDownload(targets: ShareFile[]): Promise<void> {
-    const onlyFiles = targets.filter((f: ShareFile) => !f.isdir);
-    if (onlyFiles.length === 0) {
-      this.toast('请选择文件进行下载');
+    if (targets.length === 0) {
       return;
     }
     this.operating = true;
@@ -220,6 +269,18 @@ struct CloudDrivePage {
     let lastErr = '';
     const registry = CloudServiceRegistry.getInstance();
     const engine = DownloadEngine.getInstance();
+    const hasDir = targets.some((f: ShareFile) => f.isdir);
+    let resolvedFiles: ShareFile[] = targets;
+    if (hasDir) {
+      this.toast('正在扫描文件夹内文件…');
+      resolvedFiles = await registry.collectRecursivePersonalFiles(this.platform, targets, this.alipanUseBackup);
+    }
+    const onlyFiles = resolvedFiles.filter((f: ShareFile) => !f.isdir);
+    if (onlyFiles.length === 0) {
+      this.operating = false;
+      this.toast('所选目录中没有可下载的文件');
+      return;
+    }
     for (let i = 0; i < onlyFiles.length; i++) {
       try {
         const link = await registry.getPersonalDownloadLink(this.platform, onlyFiles[i], this.alipanUseBackup);
@@ -439,6 +500,12 @@ struct CloudDrivePage {
                       .backgroundColor($r('app.color.card_bg_elevated'))
                       .fontColor($r('app.color.text_secondary'))
                       .onClick(() => { this.renameTarget = file; this.renameInput = file.fname; })
+                    Button('移动')
+                      .height(28)
+                      .fontSize(11)
+                      .backgroundColor($r('app.color.card_bg_elevated'))
+                      .fontColor($r('app.color.text_secondary'))
+                      .onClick(() => { this.openMoveSheet([file]); })
                     Button('分享')
                       .height(28)
                       .fontSize(11)
@@ -449,14 +516,12 @@ struct CloudDrivePage {
                         this.sharePasscode = FormatUtils.generateRandomPasscode(4);
                         this.showShareDialog = true;
                       })
-                    if (!file.isdir) {
-                      Button('下载')
-                        .height(28)
-                        .fontSize(11)
-                        .backgroundColor($r('app.color.brand_primary'))
-                        .fontColor('#FFFFFF')
-                        .onClick(() => { this.doDownload([file]); })
-                    }
+                    Button(file.isdir ? '整夹下' : '下载')
+                      .height(28)
+                      .fontSize(11)
+                      .backgroundColor($r('app.color.brand_primary'))
+                      .fontColor('#FFFFFF')
+                      .onClick(() => { this.doDownload([file]); })
                   }
                 }
                 .width('100%')
@@ -486,6 +551,10 @@ struct CloudDrivePage {
               .height(34).fontSize(12).backgroundColor($r('app.color.brand_primary')).fontColor('#FFFFFF')
               .enabled(this.selectedFids.length > 0 && !this.operating)
               .onClick(() => { this.doDownload(this.files.filter((f: ShareFile) => this.selectedFids.includes(f.fid))); })
+            Button('移动')
+              .height(34).fontSize(12).backgroundColor($r('app.color.card_bg_elevated')).fontColor($r('app.color.text_primary'))
+              .enabled(this.selectedFids.length > 0 && !this.operating)
+              .onClick(() => { this.openMoveSheet(this.files.filter((f: ShareFile) => this.selectedFids.includes(f.fid))); })
             Button('分享')
               .height(34).fontSize(12).backgroundColor($r('app.color.brand_primary_soft')).fontColor($r('app.color.brand_primary'))
               .enabled(this.selectedFids.length > 0 && !this.operating)
@@ -506,6 +575,11 @@ struct CloudDrivePage {
       }
       .width('100%')
       .height('100%')
+
+      // Move directory picker overlay
+      if (this.showMoveSheet) {
+        this.buildMoveOverlay()
+      }
 
       // Mkdir dialog
       if (this.showMkdir) {
@@ -573,6 +647,100 @@ struct CloudDrivePage {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.page_bg'))
+  }
+
+  @Builder
+  buildMoveOverlay() {
+    Column() {
+      Column({ space: 12 }) {
+        Row() {
+          Text(`移动 ${this.moveTargets.length} 项到目标目录`)
+            .fontSize(16)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+          Button('关闭')
+            .height(30)
+            .fontSize(12)
+            .backgroundColor($r('app.color.card_bg_elevated'))
+            .fontColor($r('app.color.text_secondary'))
+            .onClick(() => { this.showMoveSheet = false; })
+        }.width('100%')
+
+        Scroll() {
+          Row({ space: 6 }) {
+            ForEach(this.moveCrumbs, (c: DirCrumb, idx: number) => {
+              Text(idx === 0 ? c.name : `> ${c.name}`)
+                .fontSize(12)
+                .fontColor(idx === this.moveCrumbs.length - 1 ? $r('app.color.brand_primary') : $r('app.color.text_secondary'))
+                .onClick(() => {
+                  this.moveCrumbs = this.moveCrumbs.slice(0, idx + 1);
+                  this.loadMoveDirs(c.fid);
+                })
+            }, (c: DirCrumb, idx: number) => `mv_${idx}_${c.fid}`)
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+
+        if (this.moveLoading) {
+          LoadingProgress().width(32).height(32).margin({ top: 32, bottom: 32 })
+        } else if (this.moveDirs.length === 0) {
+          Text('当前目录下无其他子文件夹，可直接移入此处')
+            .fontSize(13)
+            .fontColor($r('app.color.text_tertiary'))
+            .margin({ top: 24, bottom: 24 })
+        } else {
+          List({ space: 6 }) {
+            ForEach(this.moveDirs, (dir: ShareFile) => {
+              ListItem() {
+                Row({ space: 8 }) {
+                  Text('📁').fontSize(18)
+                  Text(dir.fname)
+                    .fontSize(14)
+                    .fontColor($r('app.color.text_primary'))
+                    .layoutWeight(1)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('进入 ›').fontSize(12).fontColor($r('app.color.text_tertiary'))
+                }
+                .width('100%')
+                .padding(10)
+                .borderRadius(10)
+                .backgroundColor($r('app.color.card_bg_elevated'))
+                .onClick(() => {
+                  this.moveCrumbs = [...this.moveCrumbs, { fid: dir.fid, name: dir.fname }];
+                  this.loadMoveDirs(dir.fid);
+                })
+              }
+            }, (dir: ShareFile) => dir.fid)
+          }
+          .height(220)
+          .width('100%')
+        }
+
+        Button(this.operating ? '移动中…' : '移动到此目录')
+          .width('100%')
+          .height(42)
+          .fontSize(14)
+          .backgroundColor($r('app.color.brand_primary'))
+          .fontColor('#FFFFFF')
+          .borderRadius(10)
+          .enabled(!this.operating && !this.moveLoading)
+          .onClick(() => { this.confirmMoveToCurrentDir(); })
+      }
+      .width('90%')
+      .constraintSize({ maxWidth: 460 })
+      .padding(16)
+      .borderRadius(16)
+      .backgroundColor($r('app.color.card_bg'))
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#80000000')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
   }
 
   @Builder

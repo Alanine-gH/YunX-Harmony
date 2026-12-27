@@ -15,8 +15,10 @@ interface LoginParams {
 struct WebLoginPage {
   @StorageProp(APP_STORAGE_TOP_AVOID_VP) topAvoidVp: number = 0;
   @State platform: SharePlatform = SharePlatform.ALIPAN;
-  @State mode: number = 0; // 0 = ArkWeb, 1 = Manual Paste
+  @State mode: number = 0; // 0 = ArkWeb, 1 = Manual Paste, 2 = Password Login (123Pan)
   @State manualInput: string = '';
+  @State accountInput: string = '';
+  @State passwordInput: string = '';
   @State verifying: boolean = false;
   @State errorMsg: string = '';
   @State webLoading: boolean = true;
@@ -51,6 +53,15 @@ struct WebLoginPage {
       } else if (this.platform === SharePlatform.PAN123) {
         const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('authorToken') || ''");
         captured = this.unwrapJsString(rawJs);
+      } else if (this.platform === SharePlatform.GUANGYA) {
+        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('access_token') || window.localStorage.getItem('token') || ''");
+        captured = this.unwrapJsString(rawJs);
+      } else if (this.platform === SharePlatform.XUNLEI) {
+        const rawJs = await this.webController.runJavaScript("(function(){for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('credentials_')===0){return localStorage.getItem(k)||'';}}return '';})()");
+        captured = this.unwrapJsString(rawJs);
+      } else if (this.platform === SharePlatform.ILANZOU) {
+        const rawJs = await this.webController.runJavaScript("window.localStorage.getItem('appToken') || window.localStorage.getItem('token') || ''");
+        captured = this.unwrapJsString(rawJs);
       } else {
         const meta = getPlatformMeta(this.platform);
         captured = webview.WebCookieManager.fetchCookieSync(meta.loginUrl);
@@ -79,6 +90,24 @@ struct WebLoginPage {
       return typeof parsed === 'string' ? parsed : JSON.stringify(parsed);
     } catch {
       return trimmed;
+    }
+  }
+
+  private async submitPasswordLogin(): Promise<void> {
+    if (this.accountInput.trim().length === 0 || this.passwordInput.length === 0) {
+      this.errorMsg = '请输入手机号/账号和密码';
+      return;
+    }
+    this.verifying = true;
+    this.errorMsg = '';
+    try {
+      const acc = await CloudServiceRegistry.getInstance().login123WithPassword(this.accountInput.trim(), this.passwordInput);
+      this.toast(`登录成功：${acc.nickname}`);
+      router.back();
+    } catch (e) {
+      this.errorMsg = (e as Error).message || '账号密码登录失败';
+    } finally {
+      this.verifying = false;
     }
   }
 
@@ -125,6 +154,15 @@ struct WebLoginPage {
           .backgroundColor(this.mode === 0 ? $r('app.color.brand_primary') : $r('app.color.card_bg'))
           .fontColor(this.mode === 0 ? '#FFFFFF' : $r('app.color.text_primary'))
           .onClick(() => { this.mode = 0; this.errorMsg = ''; })
+
+        if (this.platform === SharePlatform.PAN123) {
+          Button('账密')
+            .height(32)
+            .fontSize(12)
+            .backgroundColor(this.mode === 2 ? $r('app.color.brand_primary') : $r('app.color.card_bg'))
+            .fontColor(this.mode === 2 ? '#FFFFFF' : $r('app.color.text_primary'))
+            .onClick(() => { this.mode = 2; this.errorMsg = ''; })
+        }
 
         Button('粘贴凭据')
           .height(32)
@@ -176,6 +214,38 @@ struct WebLoginPage {
         }
         .layoutWeight(1)
         .width('100%')
+      } else if (this.mode === 2 && this.platform === SharePlatform.PAN123) {
+        Column({ space: 12 }) {
+          Text('使用 123 云盘手机号 / 账号和密码直接登录（官方 sign_in 接口，自动保存 Bearer Token）')
+            .fontSize(13)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+          TextInput({ placeholder: '手机号或邮箱账号', text: this.accountInput })
+            .height(44)
+            .fontSize(14)
+            .borderRadius(10)
+            .backgroundColor($r('app.color.card_bg'))
+            .onChange((v: string) => { this.accountInput = v; this.errorMsg = ''; })
+          TextInput({ placeholder: '登录密码', text: this.passwordInput })
+            .type(InputType.Password)
+            .height(44)
+            .fontSize(14)
+            .borderRadius(10)
+            .backgroundColor($r('app.color.card_bg'))
+            .onChange((v: string) => { this.passwordInput = v; this.errorMsg = ''; })
+          Button(this.verifying ? '登录中…' : '立即登录')
+            .width('100%')
+            .height(44)
+            .fontSize(14)
+            .backgroundColor($r('app.color.brand_primary'))
+            .fontColor('#FFFFFF')
+            .borderRadius(10)
+            .enabled(!this.verifying)
+            .onClick(() => { this.submitPasswordLogin(); })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .padding(16)
       } else {
         Column({ space: 12 }) {
           Text(getPlatformMeta(this.platform).credentialHint)

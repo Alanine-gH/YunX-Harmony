@@ -4,6 +4,8 @@ import { FormatUtils } from '../common/FormatUtils';
 import { StorageService } from '../data/StorageService';
 import { DownloadEngine } from '../download/DownloadEngine';
 import { CloudServiceRegistry } from '../protocol/CloudServiceRegistry';
+import { platformRootDir } from '../protocol/other/OtherDrivesApi';
+import { VideoMediaItem, VideoResolveApi, VideoWorkResult } from '../protocol/video/VideoResolveApi';
 import { ShareLinkParser } from '../protocol/parser/ShareLinkParser';
 import { LinkInputRouter } from '../protocol/parser/LinkInputRouter';
 import {
@@ -36,7 +38,9 @@ export struct ResolveTab {
   @State operating: boolean = false;
   @State errorMsg: string = '';
   @State session: ShareSession | null = null;
+  @State videoWork: VideoWorkResult | null = null;
   @State files: ShareFile[] = [];
+  private videoApi: VideoResolveApi = new VideoResolveApi();
   @State crumbs: CrumbNode[] = [];
   @State filterKeyword: string = '';
   @State multiSelect: boolean = false;
@@ -124,6 +128,23 @@ export struct ResolveTab {
     this.multiSelect = false;
     this.selectedFids = [];
     try {
+      if (target === InputTarget.VIDEO) {
+        const work = await this.videoApi.resolve(raw);
+        this.videoWork = work;
+        this.session = null;
+        this.files = [];
+        StorageService.getInstance().recordHistory({
+          id: `hist_${Date.now()}`,
+          title: `[${work.platformName}] ${work.title}`,
+          url: work.sourceUrl,
+          pwd: '',
+          platform: SharePlatform.DIRECT,
+          visitedAt: Date.now()
+        });
+        this.refreshLists();
+        return;
+      }
+      this.videoWork = null;
       const registry = CloudServiceRegistry.getInstance();
       const parsed = ShareLinkParser.parse(raw);
       if (parsed !== null) {
@@ -203,13 +224,21 @@ export struct ResolveTab {
     }
   }
 
-  private async downloadFiles(targets: ShareFile[]): Promise<void> {
-    if (this.session === null || targets.length === 0) {
+  private downloadVideoItems(items: VideoMediaItem[]): void {
+    if (items.length === 0 || this.videoWork === null) {
       return;
     }
-    const onlyFiles = targets.filter((f: ShareFile) => !f.isdir);
-    if (onlyFiles.length === 0) {
-      this.toast('请先进入文件夹或选择具体文件下载');
+    const engine = DownloadEngine.getInstance();
+    for (let i = 0; i < items.length; i++) {
+      const link = VideoResolveApi.toDownloadLink(items[i]);
+      engine.enqueue(link, SharePlatform.DIRECT, this.videoWork.sourceUrl);
+    }
+    this.toast(`已加入下载队列 (${items.length} 项)`);
+    this.onJumpToDownloads();
+  }
+
+  private async downloadFiles(targets: ShareFile[]): Promise<void> {
+    if (this.session === null || targets.length === 0) {
       return;
     }
     this.operating = true;
@@ -217,6 +246,18 @@ export struct ResolveTab {
     let lastErr = '';
     const registry = CloudServiceRegistry.getInstance();
     const engine = DownloadEngine.getInstance();
+    const hasDir = targets.some((f: ShareFile) => f.isdir);
+    let resolvedFiles: ShareFile[] = targets;
+    if (hasDir) {
+      this.toast('正在扫描文件夹内文件…');
+      resolvedFiles = await registry.collectRecursiveShareFiles(this.session, targets);
+    }
+    const onlyFiles = resolvedFiles.filter((f: ShareFile) => !f.isdir);
+    if (onlyFiles.length === 0) {
+      this.operating = false;
+      this.toast('所选目录中未找到可下载的文件');
+      return;
+    }
     for (let i = 0; i < onlyFiles.length; i++) {
       try {
         const link = await registry.getShareDownloadLink(this.session, onlyFiles[i]);
@@ -249,7 +290,7 @@ export struct ResolveTab {
     }
     this.saveTargets = targets;
     this.saveAlipanBackup = false;
-    const rootFid = platform === SharePlatform.ALIPAN ? 'root' : '0';
+    const rootFid = platformRootDir(platform);
     this.saveCrumbs = [{ fid: rootFid, name: `${getPlatformName(platform)}根目录` }];
     this.showSaveSheet = true;
     await this.loadSaveDirs(rootFid);
@@ -326,7 +367,9 @@ export struct ResolveTab {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      if (this.session === null) {
+      if (this.videoWork !== null) {
+        this.buildVideoResultView()
+      } else if (this.session === null) {
         this.buildInputView()
       } else {
         this.buildShareBrowserView()
@@ -349,7 +392,7 @@ export struct ResolveTab {
             .fontSize(26)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
-          Text('支持阿里云盘、夸克、UC、百度、123、115、光鸭、GitHub 及 HTTP(S) 直链')
+          Text('支持 10 大网盘（阿里/夸克/UC/百度/123/115/迅雷/139/光鸭/蓝奏）、7 大视频图文平台、GitHub 及 HTTP(S) 直链')
             .fontSize(13)
             .fontColor($r('app.color.text_secondary'))
         }
@@ -531,6 +574,101 @@ export struct ResolveTab {
   }
 
   @Builder
+  buildVideoResultView() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Button('← 返回')
+          .height(34)
+          .fontSize(13)
+          .backgroundColor($r('app.color.card_bg'))
+          .fontColor($r('app.color.text_primary'))
+          .borderRadius(10)
+          .onClick(() => { this.videoWork = null; })
+
+        Column({ space: 2 }) {
+          Text(this.videoWork !== null ? this.videoWork.title : '')
+            .fontSize(15)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.videoWork !== null ? `${this.videoWork.platformName}${this.videoWork.author.length > 0 ? ' · ' + this.videoWork.author : ''} · ${this.videoWork.items.length} 个媒体资源` : '')
+            .fontSize(12)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        if (this.videoWork !== null && this.videoWork.items.length > 1) {
+          Button('全部下载')
+            .height(34)
+            .fontSize(12)
+            .backgroundColor($r('app.color.brand_primary'))
+            .fontColor('#FFFFFF')
+            .borderRadius(10)
+            .onClick(() => {
+              if (this.videoWork !== null) {
+                this.downloadVideoItems(this.videoWork.items);
+              }
+            })
+        }
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12 })
+
+      if (this.videoWork !== null && this.videoWork.coverUrl.length > 0) {
+        Image(this.videoWork.coverUrl)
+          .width('100%')
+          .height(180)
+          .objectFit(ImageFit.Cover)
+          .borderRadius(14)
+          .margin({ left: 16, right: 16 })
+      }
+
+      List({ space: 8 }) {
+        ForEach(this.videoWork !== null ? this.videoWork.items : [], (item: VideoMediaItem) => {
+          ListItem() {
+            Row({ space: 10 }) {
+              Text(item.kind === 'video' ? '🎬' : (item.kind === 'audio' ? '🎵' : '🖼️'))
+                .fontSize(22)
+              Column({ space: 3 }) {
+                Text(item.label)
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.text_primary'))
+                Text(`${item.fileName}${item.size > 0 ? ' · ' + FormatUtils.formatBytes(item.size) : ''}`)
+                  .fontSize(11)
+                  .fontColor($r('app.color.text_tertiary'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+
+              Button('下载')
+                .height(32)
+                .fontSize(12)
+                .backgroundColor($r('app.color.brand_primary'))
+                .fontColor('#FFFFFF')
+                .borderRadius(8)
+                .onClick(() => { this.downloadVideoItems([item]); })
+            }
+            .width('100%')
+            .padding(12)
+            .borderRadius(12)
+            .backgroundColor($r('app.color.card_bg'))
+          }
+        }, (item: VideoMediaItem) => item.id)
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .padding({ left: 16, right: 16, bottom: 16 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
   buildShareBrowserView() {
     Column({ space: 10 }) {
       // Top bar
@@ -664,16 +802,14 @@ export struct ResolveTab {
                       .borderRadius(8)
                       .onClick(() => { this.openSaveDialog([file]); })
                   }
-                  if (!file.isdir) {
-                    Button('下载')
-                      .height(32)
-                      .fontSize(12)
-                      .backgroundColor($r('app.color.brand_primary'))
-                      .fontColor('#FFFFFF')
-                      .borderRadius(8)
-                      .enabled(!this.operating)
-                      .onClick(() => { this.downloadFiles([file]); })
-                  }
+                  Button(file.isdir ? '整夹下' : '下载')
+                    .height(32)
+                    .fontSize(12)
+                    .backgroundColor($r('app.color.brand_primary'))
+                    .fontColor('#FFFFFF')
+                    .borderRadius(8)
+                    .enabled(!this.operating)
+                    .onClick(() => { this.downloadFiles([file]); })
                 }
               }
               .width('100%')
