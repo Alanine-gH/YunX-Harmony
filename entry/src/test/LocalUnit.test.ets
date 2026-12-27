@@ -6,6 +6,10 @@ import { ShareLinkParser } from '../main/ets/protocol/parser/ShareLinkParser';
 import { LinkInputRouter } from '../main/ets/protocol/parser/LinkInputRouter';
 import { ALIPAN_SECP_APP_ID, AlipanDeviceSigner } from '../main/ets/protocol/alipan/AlipanDeviceSigner';
 import { Pan123Api } from '../main/ets/protocol/pan123/Pan123Api';
+import { LanzouApi } from '../main/ets/protocol/lanzou/LanzouApi';
+import { C139Api } from '../main/ets/protocol/c139/C139Api';
+import { platformRootDir } from '../main/ets/protocol/other/OtherDrivesApi';
+import { VideoResolveApi, getVideoPlatformName } from '../main/ets/protocol/video/VideoResolveApi';
 import { InputTarget, ShareExpire, ShareExpireHelper, SharePlatform, VideoPlatform } from '../main/ets/model/ShareModels';
 
 export default function localUnitTest(): void {
@@ -132,6 +136,64 @@ export default function localUnitTest(): void {
       expect(ShareExpireHelper.daysOrNull(ShareExpire.SEVEN_DAYS)).assertEqual(7);
       expect(ShareExpireHelper.daysOrNull(ShareExpire.THIRTY_DAYS)).assertEqual(30);
       expect(ShareExpireHelper.labelOf(ShareExpire.SEVEN_DAYS)).assertEqual('7 天');
+    });
+
+    it('lanzouHtmlIframeAndAjaxSignExtraction', 0, () => {
+      expect(LanzouApi.originOf('https://wwp.lanzoup.com/iAbC123def')).assertEqual('https://wwp.lanzoup.com');
+      const pageHtml = '<html><head><title>demo.zip - 蓝奏云</title></head><body><iframe class="ifr2" src="/fn?abc123_xyz"></iframe></body></html>';
+      expect(LanzouApi.extractIframeSrc(pageHtml)).assertEqual('/fn?abc123_xyz');
+      expect(LanzouApi.extractTitle(pageHtml, 'fallback')).assertEqual('demo.zip');
+      const iframeHtml = "<script>var wp_sign = 'sig_999_abcdef123456'; var websign = 'ws1'; var websignkey = 'k1'; $.ajax({url:'/ajaxm.php?file=42',data:{'action':'downprocess','sign':wp_sign,'websign':websign,'websignkey':websignkey,'kd':1}});</script>";
+      const sign = LanzouApi.extractAjaxSign(iframeHtml);
+      expect(sign !== null).assertTrue();
+      expect(sign!.ajaxPath).assertEqual('/ajaxm.php?file=42');
+      expect(sign!.sign).assertEqual('sig_999_abcdef123456');
+      expect(sign!.action).assertEqual('downprocess');
+      expect(sign!.websign).assertEqual('ws1');
+      expect(sign!.websignkey).assertEqual('k1');
+      expect(sign!.kd).assertEqual('1');
+    });
+
+    it('c139SignAndAuthorizationExtraction', 0, () => {
+      const auth = 'Basic ' + CryptoUtils.base64Encode(CryptoUtils.utf8ToBytes('pc:13800138000:tok123'));
+      expect(C139Api.extractAuthorization(`foo=1; authorization=${auth}; bar=2`)).assertEqual(auth);
+      expect(C139Api.accountFromAuthorization(auth)).assertEqual('13800138000');
+      const sign = C139Api.calSign('{"parentFileId":"/"}', '2026-01-01 00:00:00', 'abcdef1234567890');
+      expect(sign.length).assertEqual(32);
+      expect(sign).assertEqual(sign.toUpperCase());
+    });
+
+    it('videoResolveIdAndDownloadLinkHelpers', 0, () => {
+      expect(VideoResolveApi.extractBilibiliId('https://www.bilibili.com/video/BV1xx411c7mD/?p=1')).assertEqual('BV1xx411c7mD');
+      expect(VideoResolveApi.extractBilibiliId('https://www.bilibili.com/video/av170001')).assertEqual('av170001');
+      expect(VideoResolveApi.extractPixivArtworkId('https://www.pixiv.net/en/artworks/123456789')).assertEqual('123456789');
+      expect(getVideoPlatformName(VideoPlatform.BILIBILI)).assertEqual('哔哩哔哩');
+      expect(getVideoPlatformName(VideoPlatform.XHS)).assertEqual('小红书');
+      const dl = VideoResolveApi.toDownloadLink({
+        id: 'v1',
+        label: '1080P',
+        kind: 'video',
+        fileName: 'a/b:c.mp4',
+        url: 'https://cdn.example.com/v.mp4',
+        size: 1024,
+        referer: 'https://www.bilibili.com/',
+        userAgent: 'TestUA'
+      });
+      expect(dl.filename).assertEqual('a_b_c.mp4');
+      expect(dl.headers.get('Referer')).assertEqual('https://www.bilibili.com/');
+    });
+
+    it('platformRootDirMappingsForAllDrives', 0, () => {
+      expect(platformRootDir(SharePlatform.ALIPAN)).assertEqual('root');
+      expect(platformRootDir(SharePlatform.BAIDU)).assertEqual('/');
+      expect(platformRootDir(SharePlatform.C139)).assertEqual('/');
+      expect(platformRootDir(SharePlatform.GUANGYA)).assertEqual('');
+      expect(platformRootDir(SharePlatform.XUNLEI)).assertEqual('');
+      expect(platformRootDir(SharePlatform.QUARK)).assertEqual('0');
+      expect(platformRootDir(SharePlatform.UC)).assertEqual('0');
+      expect(platformRootDir(SharePlatform.PAN123)).assertEqual('0');
+      expect(platformRootDir(SharePlatform.PAN115)).assertEqual('0');
+      expect(platformRootDir(SharePlatform.ILANZOU)).assertEqual('0');
     });
   });
 }
