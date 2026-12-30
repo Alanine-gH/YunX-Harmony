@@ -30,11 +30,11 @@ export class FileBackupService {
         return '';
       }
       const target = uris[0];
-      const file = fs.openSync(target, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      const file: fs.File = await fs.open(target, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
       try {
-        fs.writeSync(file.fd, content);
+        await fs.write(file.fd, content);
       } finally {
-        fs.closeSync(file);
+        await fs.close(file);
       }
       return target;
     } catch (err) {

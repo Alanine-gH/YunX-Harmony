@@ -179,7 +179,7 @@ export class DownloadEngine {
   }
 
   async exportTaskToPublicDownloads(context: common.UIAbilityContext, task: DownloadTaskRecord): Promise<string> {
-    if (!fileIo.accessSync(task.savePath)) {
+    if (!(await fileIo.access(task.savePath))) {
       throw new Error('本地文件不存在，无法导出');
     }
     const saveOptions = new picker.DocumentSaveOptions();
@@ -190,22 +190,16 @@ export class DownloadEngine {
       return '';
     }
     const destUri = uris[0];
-    const src = fileIo.openSync(task.savePath, fileIo.OpenMode.READ_ONLY);
-    const dst = fileIo.openSync(destUri, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    const src: fileIo.File = await fileIo.open(task.savePath, fileIo.OpenMode.READ_ONLY);
     try {
-      const buf = new ArrayBuffer(256 * 1024);
-      let offset = 0;
-      while (true) {
-        const readLen = fileIo.readSync(src.fd, buf, { offset: offset });
-        if (readLen <= 0) {
-          break;
-        }
-        fileIo.writeSync(dst.fd, buf, { length: readLen });
-        offset += readLen;
+      const dst: fileIo.File = await fileIo.open(destUri, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      try {
+        await fileIo.copyFile(src.fd, dst.fd);
+      } finally {
+        await fileIo.close(dst);
       }
     } finally {
-      fileIo.closeSync(src);
-      fileIo.closeSync(dst);
+      await fileIo.close(src);
     }
     return destUri;
   }
